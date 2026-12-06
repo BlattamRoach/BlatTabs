@@ -32,6 +32,7 @@
 - **Фон** — своя картинка-фон страницы: выбирается в настройках, видна в обеих темах, хранится на устройстве (до ~4 МБ).
 - **Цвет вкладок** — свой цвет карточек сохранённых вкладок: пикер в настройках, работает в обеих темах, хранится на устройстве.
 - **Пресеты внешнего вида** — сохранённые виды (профили): любой вид можно сохранить, экспортировать в JSON-файл и импортировать на другом устройстве (или передать другу).
+- **Гибкая кастомизация** — «Внешний вид» в настройках: 16 цветовых пикеров (фоны, рейки, панели, текст, акценты, призрак перетаскивания, скроллбар, выбранные карточки), слайдеры геометрии (скругление, зазор, ширина и высота карточек, размер текста, отступы центральной колонки, ширины реек), выбор шрифтов интерфейса и моноширинного; всё применяется на лету и хранится на устройстве.
 - **Горячая клавиша** — Ctrl+Shift+S сохраняет текущую вкладку.
 - **Хранилище** — список вкладок — в `chrome.storage.local` (per-device, до ~10 МБ — влезает большая коллекция); пространства и группы — в `chrome.storage.sync` (синхронизация между устройствами).
 - **Экспорт / импорт JSON** — перенос коллекции с папками.
@@ -65,6 +66,7 @@ The design is minimal monochrome, Vercel-style: black/white/grey, system font, c
 - **Dark theme** — 🌙/☀️ toggle in the header, choice is persisted.
 - **Background image** — pick a custom background image in the settings; it works in both themes and is stored on the device (up to ~4 MB).
 - **Tab color** — pick a custom color for saved-tab cards in the settings; it works in both themes and is stored on the device.
+- **Flexible customization** — Appearance settings: 16 color pickers (backgrounds, rails, panels, text, accents, drag ghost, scrollbar, selected cards), geometry sliders (corner radius, gap, card width and height, text size, center column padding, rail widths), interface and monospace font pickers; everything applies live and is stored on the device.
 - **Hotkey** — Ctrl+Shift+S saves the current tab.
 - **Storage** — the tab list lives in `chrome.storage.local` (per device, up to ~10 MB — large collections fit); spaces and groups live in `chrome.storage.sync` (across devices).
 - **JSON export / import** — migrate your collection with folders.

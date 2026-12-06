@@ -168,13 +168,22 @@ const CUST_COLORS = [
   { token: '--card-name', id: 'cardname' },
   { token: '--ink', id: 'ink' },
   { token: '--ghost-bg', id: 'ghostbg' },
-  { token: '--ghost-ring', id: 'ghostring' }
+  { token: '--ghost-ring', id: 'ghostring' },
+  { token: '--text-soft', id: 'textsoft' },
+  { token: '--text-faint', id: 'textfaint' },
+  { token: '--surface-soft', id: 'surfacesoft' },
+  { token: '--hover', id: 'hover' },
+  { token: '--dashed', id: 'dashed' },
+  { token: '--scroll-thumb', id: 'scrollthumb' },
+  { token: '--selected-bg', id: 'selectedbg' }
 ];
 const CUST_GEO = [
   { token: '--card-radius', id: 'radius' },
   { token: '--card-gap', id: 'gap' },
   { token: '--card-min', id: 'width' },
+  { token: '--card-height', id: 'cardheight' },
   { token: '--card-name-size', id: 'fontsize' },
+  { token: '--main-pad-x', id: 'mainpad' },
   { token: '--rail-left-w', id: 'railleft' },
   { token: '--rail-right-w', id: 'railright' }
 ];
@@ -182,7 +191,12 @@ const CUST_FONTS = {
   serif: "'Georgia', 'Times New Roman', serif",
   mono: "'Consolas', 'Cascadia Mono', ui-monospace, monospace"
 };
-const CUST_TOKENS = CUST_COLORS.concat(CUST_GEO).map((x) => x.token).concat(['--font-ui']);
+// Моноширинный шрифт интерфейса (select «Моноширинный шрифт»): ключ → стек
+const CUST_MONOS = {
+  consolas: "'Consolas', 'Cascadia Mono', monospace",
+  courier: "'Courier New', Courier, monospace"
+};
+const CUST_TOKENS = CUST_COLORS.concat(CUST_GEO).map((x) => x.token).concat(['--font-ui', '--font-mono']);
 
 // Дефолт темы для токена: читаем, ВРЕМЕННО сняв инлайн-переопределение
 // (иначе прочитался бы текущий кастомный цвет, а не значение темы).
@@ -199,7 +213,7 @@ function applyCustomTheme(obj) {
   const root = document.documentElement;
   for (const tk of CUST_TOKENS) {
     const v = (obj && obj[tk]) ? String(obj[tk]) : '';
-    const resolved = (tk === '--font-ui') ? (CUST_FONTS[v] || '') : v;
+    const resolved = (tk === '--font-ui') ? (CUST_FONTS[v] || '') : (tk === '--font-mono') ? (CUST_MONOS[v] || '') : v;
     if (resolved) root.style.setProperty(tk, resolved);
     else root.style.removeProperty(tk);
   }
@@ -226,6 +240,8 @@ function applyCustomTheme(obj) {
   }
   const font = document.getElementById('cust-font');
   if (font) font.value = (obj && CUST_FONTS[obj['--font-ui']] ? obj['--font-ui'] : 'default');
+  const fontMono = document.getElementById('cust-font-mono');
+  if (fontMono) fontMono.value = (obj && CUST_MONOS[obj['--font-mono']] ? obj['--font-mono'] : 'default');
   const rc = document.getElementById('cust-colors-reset-all');
   if (rc) rc.style.display = CUST_COLORS.some((c) => obj && obj[c.token]) ? '' : 'none';
   const rg = document.getElementById('cust-geo-reset-all');
@@ -249,6 +265,8 @@ function collectCustomFromControls() {
   }
   const font = document.getElementById('cust-font');
   if (font && font.value !== 'default') out['--font-ui'] = font.value;
+  const fontMono = document.getElementById('cust-font-mono');
+  if (fontMono && fontMono.value !== 'default') out['--font-mono'] = fontMono.value;
   return out;
 }
 
@@ -1135,6 +1153,8 @@ if (custGeoResetAll) custGeoResetAll.addEventListener('click', () => {
 });
 const custFont = document.getElementById('cust-font');
 if (custFont) custFont.addEventListener('change', saveCustomTheme);
+const custFontMono = document.getElementById('cust-font-mono');
+if (custFontMono) custFontMono.addEventListener('change', saveCustomTheme);
 // Тумблер «Быстрый поиск» в настройках.
 const qsToggle = document.getElementById('qs-toggle');
 if (qsToggle) {
@@ -5483,8 +5503,8 @@ function btlOnUp(e) {
 // карточка); над правой рейкой или вне блоков — малый размер элемента рейки
 // (rect источника, снятый при arming). Клон pointer-events:none —
 // elementFromPoint его не видит. Пустой центр (нет .tab-card) — запасной
-// размер: центральная заглушка, иначе clientWidth списка / 5 (высота 80,
-// как у карточки) — детерминированно и стабильно.
+// размер: центральная заглушка, иначе clientWidth списка / 5 (высота из
+// токена --card-height, как у карточки) — детерминированно и стабильно.
 // FULL-состояние: клон выглядит как СОХРАНЁННАЯ карточка — фон
 // var(--tab-card-bg) (включая кастомный цвет из настроек), радиус, имя
 // сверху (шрифт/цвет .tab-name), фавикон снизу (img или буква — те же
@@ -5531,7 +5551,9 @@ function btlCloneSizeAt(x, y) {
       w = dragGhostSlot.offsetWidth; h = dragGhostSlot.offsetHeight;
     } else {
       const tl = document.getElementById('tabs-list');
-      w = (tl && tl.clientWidth >= 10) ? Math.round(tl.clientWidth / 5) : 166; h = 80;
+      const hTok = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-height'));
+      w = (tl && tl.clientWidth >= 10) ? Math.round(tl.clientWidth / 5) : 166;
+      h = isNaN(hTok) ? 80 : hTok;
     }
   } else {
     w = btl.homeRect.width; h = btl.homeRect.height;
