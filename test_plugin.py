@@ -20558,7 +20558,10 @@ class TestCustomTheme:
 
     TOKENS = ["--bg", "--rail-bg", "--surface", "--text", "--text-muted",
               "--card-name", "--ink", "--ghost-bg", "--ghost-ring",
-              "--card-radius", "--card-gap", "--card-min", "--card-name-size", "--font-ui"]
+              "--text-soft", "--text-faint", "--surface-soft", "--hover",
+              "--dashed", "--scroll-thumb", "--selected-bg",
+              "--card-radius", "--card-gap", "--card-min", "--card-height",
+              "--card-name-size", "--main-pad-x", "--font-ui"]
     TITLES = ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки",
               "Язык", "Горячие клавиши", "Экспериментальное",
               "Частые вопросы", "О программе"]
@@ -20622,7 +20625,7 @@ class TestCustomTheme:
         disp = json.loads(self.page.evaluate(
             "JSON.stringify([...document.querySelectorAll('[data-cust-reset]')]"
             ".map(b => b.style.display))"))
-        assert disp == ["none"] * 15
+        assert disp == ["none"] * 24
         assert self.page.evaluate("document.getElementById('cust-colors-reset-all').style.display") == "none"
         assert self.page.evaluate("document.getElementById('cust-geo-reset-all').style.display") == "none"
         assert self.page.evaluate("document.getElementById('cust-font').value") == "default"
@@ -20697,6 +20700,8 @@ class TestCustomTheme:
         assert self.page.evaluate("document.getElementById('cust-geo-gap-val').textContent") == "12px"
         assert self.page.evaluate("document.getElementById('cust-geo-railleft-val').textContent") == "220px"
         assert self.page.evaluate("document.getElementById('cust-geo-railright-val').textContent") == "190px"
+        assert self.page.evaluate("document.getElementById('cust-geo-cardheight-val').textContent") == "80px"
+        assert self.page.evaluate("document.getElementById('cust-geo-mainpad-val').textContent") == "44px"
 
     def test_font_serif_applies(self):
         self._load(tabs=self._tabs(), custom_theme={"--font-ui": "serif"})
@@ -23716,6 +23721,8 @@ class TestRailWidths:
         assert self._grid() == "220px 870px 190px"
         assert self.page.evaluate("document.getElementById('cust-geo-railleft-val').textContent") == "220px"
         assert self.page.evaluate("document.getElementById('cust-geo-railright-val').textContent") == "190px"
+        assert self.page.evaluate("document.getElementById('cust-geo-cardheight-val').textContent") == "80px"
+        assert self.page.evaluate("document.getElementById('cust-geo-mainpad-val').textContent") == "44px"
 
     def test_persist_across_reload(self):
         self._load(custom_theme={"--rail-left-w": "280px", "--rail-right-w": "250px"})
@@ -25990,3 +25997,280 @@ class TestGroupCollapseMetaCount:
         assert self._meta_count() == "1"
         # поиск — по полю имени/url; только L видима
         assert self.page.evaluate("document.querySelectorAll('.tab-card').length") == 1
+
+
+# ==========================================
+#  ВОЛНА «БОЛЬШЕ РУЧНОЙ КАСТОМИЗАЦИИ»: +7 ЦВЕТОВЫХ ТОКЕНОВ, +2 ГЕО-СЛАЙДЕРА, MONO-SELECT
+# ==========================================
+
+class TestMoreCustomization:
+    """Ручная кастомизация: 7 новых цветовых пикеров, слайдеры высоты карточки
+    (--card-height) и отступов колонки (--main-pad-x), select моноширинного
+    шрифта (--font-mono: default/consolas/courier). Data-driven CUST_COLORS /
+    CUST_GEO / CUST_MONOS в view.js; токены — solid hex в обе темы."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self.page_errors = []
+        self._on_pageerror = lambda exc: self.page_errors.append(str(exc))
+        self.page.on("pageerror", self._on_pageerror)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        self.page.remove_listener("pageerror", self._on_pageerror)
+
+    def _inject_css(self):
+        theme = load_file("theme.css")
+        html = load_file("view.html")
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(styles) => { var st = document.createElement('style'); st.textContent = styles;"
+            " (document.head || document.documentElement).appendChild(st); }",
+            [theme + "\n" + style])
+
+    def _load(self, **kw):
+        load_view(self.page, **kw)
+        self._inject_css()
+
+    def _open(self):
+        self.page.locator("#settings-btn").click()
+
+    def _tabs(self, n=2):
+        return [{"name": f"Вкладка {i}", "url": f"https://example.com/{i}",
+                 "comment": f"коммент {i}"} for i in range(1, n + 1)]
+
+    def _stored(self):
+        return self.page.evaluate("chrome.storage.local._data['blattam-custom-theme']")
+
+    def _inline(self, token):
+        return self.page.evaluate(
+            "document.documentElement.style.getPropertyValue(" + json.dumps(token) + ")")
+
+    def _set_color(self, cid, hex_val):
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-color-' + " + json.dumps(cid)
+            + "); i.value = " + json.dumps(hex_val)
+            + "; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+    def _set_geo(self, cid, val):
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-geo-' + " + json.dumps(cid)
+            + "); i.value = " + json.dumps(str(val))
+            + "; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+    def _set_mono(self, val):
+        self.page.evaluate(
+            "(() => { const s = document.getElementById('cust-font-mono'); s.value = " + json.dumps(val)
+            + "; s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+
+    def _reset_display(self, rid):
+        return self.page.evaluate(
+            "document.querySelector('[data-cust-reset=\"" + rid + "\"]').style.display")
+
+    NEW_COLOR_IDS = ["textsoft", "textfaint", "surfacesoft", "hover",
+                     "dashed", "scrollthumb", "selectedbg"]
+
+    def _color_values(self):
+        return json.loads(self.page.evaluate(
+            "JSON.stringify(Object.fromEntries(" + json.dumps(self.NEW_COLOR_IDS)
+            + ".map(k => [k, document.getElementById('cust-color-' + k).value])))"))
+
+    def test_new_color_rows_present_defaults(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        ids = json.loads(self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#cust-colors-section input[type=color]')]"
+            ".map(i => i.id))"))
+        assert ids[-7:] == ["cust-color-" + x for x in self.NEW_COLOR_IDS]
+        d = self._color_values()
+        assert d["textsoft"] == "#4d4d4d" and d["textfaint"] == "#808080"
+        assert d["selectedbg"] == "#efe8e9" and d["scrollthumb"] == "#d6d6d6"
+        # тёмная тема — другие дефолты
+        self._load(tabs=self._tabs(), theme="dark")
+        self._open()
+        d = self._color_values()
+        assert d["textsoft"] == "#d7d1cb" and d["textfaint"] == "#827c76"
+        assert d["selectedbg"] == "#2e2325"
+
+    def test_textfaint_set_live(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_color("textfaint", "#ff0000")
+        assert self._stored() == {"--text-faint": "#ff0000"}
+        assert self._inline("--text-faint") == "#ff0000"
+        self.page.wait_for_timeout(250)  # transition: color .14s
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.rail-item .ico')).color") == "rgb(255, 0, 0)"
+
+    def test_selectedbg_applied_to_selected_card(self):
+        self._load(tabs=self._tabs(), custom_theme={"--selected-bg": "#123456"})
+        self.page.evaluate("document.querySelector('.tab-card .tab-select').click()")
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card.selected')).backgroundColor") == "rgb(18, 52, 86)"
+
+    def test_scrollthumb_computed(self):
+        self._load(tabs=self._tabs())
+        self._open()  # applyCustomTheme синкает слайдеры из темы
+        self._set_color("scrollthumb", "#ff0000")
+        assert self._stored() == {"--scroll-thumb": "#ff0000"}
+        assert self._inline("--scroll-thumb") == "#ff0000"
+        bg = self.page.evaluate(
+            "getComputedStyle(document.querySelector('.center'), '::-webkit-scrollbar-thumb').backgroundColor")
+        if bg and bg != "rgba(0, 0, 0, 0)":
+            assert bg == "rgb(255, 0, 0)", bg
+        else:
+            # Chromium не всегда отдаёт computed скроллбар-псевдо — проверяем текст правила
+            t = load_file("view.html")
+            i = t.index(".center::-webkit-scrollbar-thumb")
+            assert "var(--scroll-thumb)" in t[i:t.index("}", i)]
+
+    def test_hover_and_surfacesoft_and_dashed(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_color("hover", "#ff0000")
+        assert self._stored()["--hover"] == "#ff0000"
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-favicon-fallback')).backgroundColor") == "rgb(255, 0, 0)"
+        self._set_color("dashed", "#00ff00")
+        assert self._stored()["--dashed"] == "#00ff00"
+        # probe: единственный статический .chip-add — #add-space-btn (border: 0)
+        self.page.evaluate(
+            "(() => { const b = document.createElement('button');"
+            " b.className = 'chip-add'; b.id = '__dashed_probe';"
+            " document.body.appendChild(b); })()")
+        assert self.page.evaluate(
+            "getComputedStyle(document.getElementById('__dashed_probe')).borderTopColor") == "rgb(0, 255, 0)"
+        # --surface-soft: фон инлайн-ренейма .tab-name-input (#search использует --bg)
+        self._set_color("surfacesoft", "#0000ff")
+        assert self._stored()["--surface-soft"] == "#0000ff"
+        self.page.evaluate("""(() => {
+          const el = document.querySelector('.tab-name');
+          el.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+          el.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+        })()""")
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-name-input')).backgroundColor") == "rgb(0, 0, 255)"
+
+    def test_new_color_per_row_reset(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_color("textsoft", "#ff0000")
+        assert self._reset_display("textsoft") != "none"
+        self.page.locator('[data-cust-reset="textsoft"]').click()
+        assert self._stored() is None
+        assert self._inline("--text-soft") == ""
+        assert self.page.evaluate("document.getElementById('cust-color-textsoft').value") == "#4d4d4d"
+        assert self._reset_display("textsoft") == "none"
+
+    def test_colors_reset_all_includes_new(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_color("textfaint", "#ff0000")
+        self._set_color("selectedbg", "#123456")
+        self.page.locator("#cust-colors-reset-all").click()
+        assert self._stored() is None
+        assert self._inline("--text-faint") == "" and self._inline("--selected-bg") == ""
+
+    def test_cardheight_slider(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        assert self.page.evaluate("document.getElementById('cust-geo-cardheight').value") == "80"
+        self._set_geo("cardheight", 100)
+        assert self._stored() == {"--card-height": "100px"}
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).minHeight") == "100px"
+        assert self.page.evaluate("document.querySelector('.tab-card').offsetHeight") == 100
+        assert self.page.evaluate("document.getElementById('cust-geo-cardheight-val').textContent") == "100px"
+        assert self._reset_display("cardheight") != "none"
+        self.page.locator('[data-cust-reset="cardheight"]').click()
+        assert self._stored() is None
+        assert self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).minHeight") == "80px"
+
+    def test_mainpad_slider(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        assert self.page.evaluate("document.getElementById('cust-geo-mainpad').value") == "44"
+        self._set_geo("mainpad", 64)
+        assert self._stored() == {"--main-pad-x": "64px"}
+        pad = json.loads(self.page.evaluate(
+            "(() => { const s = getComputedStyle(document.querySelector('.main'));"
+            " return JSON.stringify({l: s.paddingLeft, r: s.paddingRight}); })()"))
+        assert pad == {"l": "64px", "r": "64px"}
+        assert self.page.evaluate("document.getElementById('cust-geo-mainpad-val').textContent") == "64px"
+        self.page.locator('[data-cust-reset="mainpad"]').click()
+        assert self._stored() is None
+        pad = json.loads(self.page.evaluate(
+            "(() => { const s = getComputedStyle(document.querySelector('.main'));"
+            " return JSON.stringify({l: s.paddingLeft, r: s.paddingRight}); })()"))
+        assert pad == {"l": "44px", "r": "44px"}
+
+    def test_geo_reset_all_includes_new(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_geo("cardheight", 100)
+        self._set_geo("mainpad", 64)
+        self.page.locator("#cust-geo-reset-all").click()
+        assert self._stored() is None
+        assert self._inline("--card-height") == "" and self._inline("--main-pad-x") == ""
+
+    def test_mono_font_select(self):
+        self._load(tabs=self._tabs())
+        self._open()
+        self._set_mono("consolas")
+        assert self._stored() == {"--font-mono": "consolas"}
+        assert "Consolas" in self._inline("--font-mono")
+        fam = self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-comment')).fontFamily")
+        assert "Consolas" in fam
+        self._set_mono("courier")
+        assert self._stored() == {"--font-mono": "courier"}
+        fam = self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-comment')).fontFamily")
+        assert "Courier New" in fam
+        self._set_mono("default")
+        assert self._stored() is None
+        assert self._inline("--font-mono") == ""
+
+    def test_persistence_new_tokens(self):
+        self._load(tabs=self._tabs(), custom_theme={"--text-faint": "#ff0000",
+                     "--card-height": "100px", "--font-mono": "courier"})
+        assert self._inline("--text-faint") == "#ff0000"
+        assert self._inline("--card-height") == "100px"
+        assert "Courier New" in self._inline("--font-mono")
+        self._open()
+        assert self.page.evaluate("document.getElementById('cust-color-textfaint').value") == "#ff0000"
+        assert self.page.evaluate("document.getElementById('cust-geo-cardheight').value") == "100"
+        assert self.page.evaluate("document.getElementById('cust-font-mono').value") == "courier"
+        assert self._reset_display("textfaint") != "none"
+        assert self._reset_display("cardheight") != "none"
+
+    def test_i18n_en_new_labels(self):
+        self._load(tabs=self._tabs(), lang="en")
+        self._open()
+        keys = ["cust_textsoft", "cust_textfaint", "cust_surfacesoft", "cust_hover", "cust_dashed", "cust_scrollthumb", "cust_selectedbg", "cust_cardheight", "cust_mainpad", "cust_fontmono_lbl"]
+        # CSS-селектор [data-i18n=<key>] без кавычек — идентификаторы простые
+        got = json.loads(self.page.evaluate(
+            "(ks) => JSON.stringify(Object.fromEntries(ks.map(k =>"
+            " [k, document.querySelector('[data-i18n=' + k + ']').textContent.trim()])))",
+            keys))
+        exp = json.loads(self.page.evaluate(
+            "(ks) => JSON.stringify(Object.fromEntries(ks.map(k => [k, I18N.en[k]])))",
+            keys))
+        assert got == exp
+        assert got["cust_textsoft"] == "Secondary text"
+        assert got["cust_cardheight"] == "Card height"
+        assert got["cust_fontmono_lbl"] == "Monospace font"
+
+    def test_no_pageerrors(self):
+        self._load(tabs=self._tabs(), custom_theme={"--text-soft": "#334455",
+                     "--card-height": "96px", "--font-mono": "consolas"})
+        self._open()
+        self.page.evaluate("document.getElementById('theme-btn-dark').click()")
+        self.page.keyboard.press("Escape")
+        self._load(tabs=self._tabs(), theme="dark")
+        self._open()
+        self.page.evaluate("document.getElementById('theme-btn-light').click()")
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_timeout(100)
+        assert self.page_errors == []

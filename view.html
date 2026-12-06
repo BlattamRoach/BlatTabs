@@ -130,7 +130,7 @@
     .chip-icon-btn:hover { background: rgba(127, 127, 127, 0.3); }
 
     /* ---------- meta row ---------- */
-    .main { padding: 0 44px; }
+    .main { padding: 0 var(--main-pad-x); }
     .metarow { display: flex; align-items: baseline; gap: 12px; padding: 16px 0 12px; }
     .metatitle { font-size: 15px; font-weight: 600; letter-spacing: -.2px; display: flex; align-items: baseline; gap: 8px; }
     .metatitle .n { font: 500 11px/1 var(--font-mono); color: var(--text-faint); letter-spacing: 0; }
@@ -255,10 +255,10 @@
     .loose-select:hover { background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--text); }
     .loose-select.on { opacity: 1; background: var(--ink); color: var(--on-ink); box-shadow: none; }
     /* Слот-заглушка пустой развёрнутой группы: полноширинная строка высотой
-    // с карточкой (.tab-card min-height), пунктир --dashed, радиус карточки;
+    // с карточкой (токен --card-height, .tab-card min-height), пунктир --dashed, радиус карточки;
     // армед-вид (.drop-over) — тёплый тон. Drop-цель карточки (view.js) */
     .group-empty-slot {
-      grid-column: 1 / -1; height: 80px; box-sizing: border-box;
+      grid-column: 1 / -1; height: var(--card-height); box-sizing: border-box;
       display: flex; align-items: center; justify-content: center;
       font: 400 11px/1 var(--font-mono); letter-spacing: .08em;
       border-width: 1px; border-style: dashed; border-color: var(--dashed);
@@ -273,7 +273,7 @@
       box-shadow: 0 0 0 1px var(--line);
       transition: box-shadow .12s, transform .12s;
       cursor: pointer; display: flex; flex-direction: column; overflow: hidden;
-      min-height: 80px;
+      min-height: var(--card-height);
     }
     .tab-card:hover { box-shadow: 0 0 0 1px var(--line), var(--shadow-hover); transform: translateY(-1px); }
     /* .tab-card.dragging — только класс-маркер (без CSS-видимости): схваченная
@@ -913,6 +913,41 @@
           <input type="color" id="cust-color-ghostring">
           <button class="btn btn-ghost cust-reset" data-cust-reset="ghostring" style="display:none;" data-i18n="cust_reset">Сбросить</button>
         </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_textsoft">Второстепенный текст</span>
+          <input type="color" id="cust-color-textsoft">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="textsoft" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_textfaint">Бледный текст и иконки</span>
+          <input type="color" id="cust-color-textfaint">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="textfaint" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_surfacesoft">Поля ввода</span>
+          <input type="color" id="cust-color-surfacesoft">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="surfacesoft" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_hover">Подсветка при наведении</span>
+          <input type="color" id="cust-color-hover">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="hover" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_dashed">Пунктир (кнопки, слоты)</span>
+          <input type="color" id="cust-color-dashed">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="dashed" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_scrollthumb">Ползунок прокрутки</span>
+          <input type="color" id="cust-color-scrollthumb">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="scrollthumb" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_selectedbg">Фон выбранной карточки</span>
+          <input type="color" id="cust-color-selectedbg">
+          <button class="btn btn-ghost cust-reset" data-cust-reset="selectedbg" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
         <div class="cust-section-actions">
           <button class="btn btn-ghost" id="cust-colors-reset-all" style="display:none;" data-i18n="cust_reset_all">Сбросить всё</button>
         </div>
@@ -939,10 +974,22 @@
           <button class="btn btn-ghost cust-reset" data-cust-reset="width" style="display:none;" data-i18n="cust_reset">Сбросить</button>
         </label>
         <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_cardheight">Высота карточки</span>
+          <input type="range" id="cust-geo-cardheight" min="60" max="140" step="2">
+          <span class="cust-val" id="cust-geo-cardheight-val"></span>
+          <button class="btn btn-ghost cust-reset" data-cust-reset="cardheight" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
           <span class="cust-lbl" data-i18n="cust_fontsize">Размер текста карточки</span>
           <input type="range" id="cust-geo-fontsize" min="9" max="16" step="0.5">
           <span class="cust-val" id="cust-geo-fontsize-val"></span>
           <button class="btn btn-ghost cust-reset" data-cust-reset="fontsize" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_mainpad">Отступы центральной колонки</span>
+          <input type="range" id="cust-geo-mainpad" min="0" max="96" step="4">
+          <span class="cust-val" id="cust-geo-mainpad-val"></span>
+          <button class="btn btn-ghost cust-reset" data-cust-reset="mainpad" style="display:none;" data-i18n="cust_reset">Сбросить</button>
         </label>
         <label class="cust-row">
           <span class="cust-lbl" data-i18n="cust_railleft_w">Ширина левой рейки</span>
@@ -969,6 +1016,14 @@
             <option value="default" data-i18n="cust_font_default">Стандартный</option>
             <option value="serif" data-i18n="cust_font_serif">Классический (serif)</option>
             <option value="mono" data-i18n="cust_font_mono">Моноширинный (mono)</option>
+          </select>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_fontmono_lbl">Моноширинный шрифт</span>
+          <select id="cust-font-mono">
+            <option value="default" data-i18n="cust_fontmono_default">Стандартный</option>
+            <option value="consolas" data-i18n="cust_fontmono_consolas">Consolas</option>
+            <option value="courier" data-i18n="cust_fontmono_courier">Courier New</option>
           </select>
         </label>
       </section>
@@ -1080,7 +1135,7 @@
           </div>
           <div class="faq-item">
             <p class="faq-q" data-i18n="faq10_q">Как сменить тему и настроить внешний вид?</p>
-            <p class="faq-a" data-i18n="faq10_a">Настройки → «Внешний вид»: переключатель «Тема» (светлая/тёмная), «Цвета» (9 токенов, включая цвет вкладок), «Размер и форма» (слайдеры карточек и ширины реек), «Шрифт» и фоны (фон страницы, левой и правой рейки). Изменения применяются на лету.</p>
+            <p class="faq-a" data-i18n="faq10_a">Настройки → «Внешний вид»: переключатель «Тема» (светлая/тёмная), «Цвета» (16 цветовых токенов и цвет вкладок), «Размер и форма» (слайдеры: скругление, зазор, ширина и высота карточки, размер текста, отступы колонки, ширины реек), «Шрифт» (интерфейс и моноширинный), фоны (страницы, левой и правой рейки). Изменения применяются на лету.</p>
           </div>
           <div class="faq-item">
             <p class="faq-q" data-i18n="faq11_q">Что такое пресеты вида?</p>
