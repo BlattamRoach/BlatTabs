@@ -257,19 +257,24 @@ var chrome = {
       }
       // place-tab: полный массив — перед/после якорной вкладки (null — в
       // конец списка), groupId секции слота (null — «Без группы»); как background.js
+      // (id-резолв источника/якоря с legacy-fallback на индексы)
       if (msg.action === 'place-tab') {
         var tabsP = chrome.storage.local._data['blattam-tabs'] || [];
-        var fromP = Number(msg.index);
+        var fromP = -1;
+        if (msg.id != null) {
+          for (var iP = 0; iP < tabsP.length; iP++) if (tabsP[iP].id === msg.id) { fromP = iP; break; }
+        } else fromP = Number(msg.index);
+        var aPfull = null;
+        if (msg.anchorId != null) {
+          for (var iAP = 0; iAP < tabsP.length; iAP++) if (tabsP[iAP].id === msg.anchorId) { aPfull = iAP; break; }
+        } else if (msg.anchorIndex !== null && msg.anchorIndex !== undefined) aPfull = Number(msg.anchorIndex);
         if (Number.isInteger(fromP) && fromP >= 0 && fromP < tabsP.length) {
           var oldValP = JSON.parse(JSON.stringify(tabsP));
           var movedP = tabsP.splice(fromP, 1)[0];
           var atP = tabsP.length;
-          if (msg.anchorIndex !== null && msg.anchorIndex !== undefined) {
-            var aP = Number(msg.anchorIndex);
-            if (Number.isInteger(aP) && aP >= 0 && aP <= tabsP.length) {
-              if (aP > fromP) aP -= 1;
-              atP = msg.side === 'after' ? aP + 1 : aP;
-            }
+          if (aPfull !== null && Number.isInteger(aPfull) && aPfull >= 0 && aPfull <= tabsP.length) {
+            if (aPfull > fromP) aPfull -= 1;
+            atP = msg.side === 'after' ? aPfull + 1 : aPfull;
           }
           if (msg.groupId !== undefined) movedP.groupId = msg.groupId;
           tabsP.splice(Math.max(0, Math.min(tabsP.length, atP)), 0, movedP);
@@ -355,14 +360,16 @@ var chrome = {
           var oldTrash = Array.isArray(chrome.storage.local._data['blattam-trash']) ? chrome.storage.local._data['blattam-trash'] : [];
           var newTrash = oldTrash.slice();
           if (tabsRemoved.length > 0) {
-            var inTrash = new Set(oldTrash.map(function(x) { return x && x.url; }).filter(Boolean));
+            // дедуп по составному ключу url+spaceId (как background.js trashKey)
+            var inTrash = new Set(oldTrash.filter(function(x) { return x && x.url; }).map(function(x) { return x.url + '\\u0000' + (x.spaceId || ''); }));
             var seen = new Set();
             var now = Date.now();
             for (var ti = 0; ti < tabsRemoved.length; ti++) {
               var tD = tabsRemoved[ti];
               if (!tD || !tD.url) continue;
-              if (inTrash.has(tD.url) || seen.has(tD.url)) continue;
-              seen.add(tD.url);
+              var kD = tD.url + '\\u0000' + (tD.spaceId || '');
+              if (inTrash.has(kD) || seen.has(kD)) continue;
+              seen.add(kD);
               var recD = JSON.parse(JSON.stringify(tD));
               delete recD.deletedAt;
               recD.deletedAt = now;
@@ -426,14 +433,16 @@ var chrome = {
           var oldTrashG = Array.isArray(chrome.storage.local._data['blattam-trash']) ? chrome.storage.local._data['blattam-trash'] : [];
           var newTrashG = oldTrashG.slice();
           if (tabsRemovedG.length > 0) {
-            var inTrashG = new Set(oldTrashG.map(function(x) { return x && x.url; }).filter(Boolean));
+            // дедуп по составному ключу url+spaceId (как background.js trashKey)
+            var inTrashG = new Set(oldTrashG.filter(function(x) { return x && x.url; }).map(function(x) { return x.url + '\\u0000' + (x.spaceId || ''); }));
             var seenG = new Set();
             var nowG = Date.now();
             for (var gi = 0; gi < tabsRemovedG.length; gi++) {
               var tG = tabsRemovedG[gi];
               if (!tG || !tG.url) continue;
-              if (inTrashG.has(tG.url) || seenG.has(tG.url)) continue;
-              seenG.add(tG.url);
+              var kG = tG.url + '\\u0000' + (tG.spaceId || '');
+              if (inTrashG.has(kG) || seenG.has(kG)) continue;
+              seenG.add(kG);
               var recG = JSON.parse(JSON.stringify(tG));
               delete recG.deletedAt;
               recG.deletedAt = nowG;
@@ -1437,9 +1446,11 @@ class TestViewTabsLocalMigration:
         pg.wait_for_timeout(40)
 
     def test_view_migration_renders_from_local(self):
+        # id в посеве (волна 3a): миграция view на посеве — no-op, local после
+        # копии sync→local байт-в-байт равен посеву
         tabs = [
-            {"name": "A", "url": "https://a.com", "spaceId": "sp1"},
-            {"name": "B", "url": "https://b.com", "spaceId": "sp1"},
+            {"id": "t-a", "name": "A", "url": "https://a.com", "spaceId": "sp1"},
+            {"id": "t-b", "name": "B", "url": "https://b.com", "spaceId": "sp1"},
         ]
         spaces = [{"id": "sp1", "name": "Main"}]
         self._load_view_sync_seeded(tabs, spaces)
@@ -9711,6 +9722,268 @@ class TestDuplicateUrlSpaceDrag:
         assert json.dumps(self._record("B"), sort_keys=True) == b_before  # B нетронут
 
 
+class TestDuplicateUrlMove:
+    """Драг ДВУХ ОДИНАКОВЫХ записей (одинаковые url+spaceId, РАЗНЫЕ id) в
+    ОДНОМ пространстве — сценарий B пользователя. Идентичность драга и якорь
+    слота резолвятся по id/объекту записи, place-tab несёт id/anchorId с
+    legacy-fallback на индексы. Старый код: URL-резолв брал ПЕРВУЮ копию —
+    двигалась не та карточка, а no-op-гард «якорь = сам источник» глушил
+    legit-дроп дубля (батч-путь place-tabs остаётся URL-based по замыслу)."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    URL = "https://dup.com"
+    SPACES = [{"id": "sa", "name": "Space A"}, {"id": "sb", "name": "Space B"}]
+
+    def _tabs(self):
+        return read_storage_raw(self.page, "blattam-tabs")
+
+    def _record(self, name):
+        return next(t for t in self._tabs() if t["name"] == name)
+
+    def _names(self):
+        return [t["name"] for t in self._tabs()]
+
+    def _start_drag(self, idx=0):
+        self.page.evaluate("""(idx) => {
+          const card = document.querySelectorAll('#tabs-list .tab-card')[idx];
+          const dt = new DataTransfer();
+          window.__dt = dt;
+          card.dispatchEvent(new DragEvent('dragstart', {dataTransfer: dt, bubbles: true}));
+        }""", idx)
+        self.page.wait_for_timeout(50)  # таймаут создания заглушки
+
+    def _hover(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(
+            new DragEvent('dragover', {dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y}));
+        }""", [x, y])
+
+    def _drop(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(
+            new DragEvent('drop', {dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y}));
+        }""", [x, y])
+
+    def _drop_on_card(self, idx, frac=0.75):
+        # наводка+дроп на правую часть карточки idx (сторона «после»)
+        r = self._card_rect(idx)
+        x = r["left"] + r["width"] * frac
+        y = r["top"] + r["height"] * 0.5
+        self._hover(x, y)
+        self._drop(x, y)
+
+    def _end_drag(self):
+        self.page.evaluate("""(() => {
+          const card = document.querySelector('.tab-card');
+          if (card) card.dispatchEvent(new DragEvent('dragend', {bubbles: true}));
+        })()""")
+
+    def _card_rect(self, idx):
+        return self.page.evaluate("""(idx) => {
+          const r = document.querySelectorAll('#tabs-list .tab-card')[idx].getBoundingClientRect();
+          return {left: r.left, top: r.top, width: r.width, height: r.height};
+        }""", idx)
+
+    def _select(self, idxs):
+        self.page.evaluate("""(idxs) => {
+          for (const i of idxs) document.querySelectorAll('.tab-card .tab-select')[i].click();
+        }""", idxs)
+
+    def _seed(self, last_space="sa"):
+        # A и B — ОДИНАКОВЫЕ записи (url+spaceId) в ОДНОМ пространстве sa с
+        # РАЗНЫМИ id (id в посеве — миграция уникальные не переприсваивает);
+        # C, D — соседи в той же группе ga; gb — пустая группа sa (цель gbar).
+        load_view(self.page, spaces=self.SPACES, last_space=last_space,
+                  groups=[{"id": "ga", "name": "GA", "spaceId": "sa", "collapsed": False},
+                          {"id": "gb", "name": "GB", "spaceId": "sa", "collapsed": False}],
+                  tabs=[
+                      {"id": "tA", "name": "A", "url": self.URL, "spaceId": "sa", "groupId": "ga"},
+                      {"id": "tB", "name": "B", "url": self.URL, "spaceId": "sa", "groupId": "ga"},
+                      {"id": "tC", "name": "C", "url": "https://c.com", "spaceId": "sa", "groupId": "ga"},
+                      {"id": "tD", "name": "D", "url": "https://d.com", "spaceId": "sa", "groupId": "ga"},
+                  ])
+
+    def test_drag_second_copy_after_neighbor_moves_only_it(self):
+        # Сценарий 1: драг B (ВТОРОЙ копии) в слот после C. Позиция меняется
+        # только у B; A (первая копия) байт-в-байт нетронута; id не
+        # переприсваивались. Старый код: URL-резолв брал A — двигался бы A.
+        self._seed()
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        c_before = json.dumps(self._record("C"), sort_keys=True)
+        self._start_drag(1)  # B — вторая карточка
+        self._drop_on_card(2)  # C — правая часть («после»)
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        assert self._names() == ["A", "C", "B", "D"]
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before
+        assert json.dumps(self._record("C"), sort_keys=True) == c_before
+        assert self._record("B")["id"] == "tB"  # id записи не переприсваивался
+        assert self._record("B")["spaceId"] == "sa"
+
+    def test_drag_second_copy_to_group_header_moves_only_it(self):
+        # Сценарий 2: драг B на шапку пустой группы gb — groupId меняется
+        # только у B; A/C/D нетронуты.
+        self._seed()
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        self._start_drag(1)  # B
+        self.page.evaluate("""(() => {
+          const card = document.querySelectorAll('#tabs-list .tab-card')[1];
+          const bar = document.querySelector('.gbar[data-group-id="gb"]');
+          const dt = window.__dt;
+          const r = bar.getBoundingClientRect();
+          bar.dispatchEvent(new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+          bar.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+          card.dispatchEvent(new DragEvent('dragend', {bubbles: true}));
+        })()""")
+        self.page.wait_for_timeout(30)
+        assert self._record("B")["groupId"] == "gb"
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before
+        assert self._record("C")["groupId"] == "ga"
+        assert self._record("D")["groupId"] == "ga"
+
+    def test_drag_second_copy_to_other_space_chip_moves_only_it(self):
+        # Сценарий 3: драг B на чип пространства sb — spaceId меняется только
+        # у B (moveTabTo резолвит запись объектоно точно); A нетронут.
+        self._seed()
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        self._start_drag(1)  # B
+        self.page.evaluate("""(() => {
+          const chip = document.querySelector('.space-chip[data-space-id="sb"]');
+          chip.dispatchEvent(new DragEvent('drop', {dataTransfer: window.__dt, bubbles: true, cancelable: true}));
+        })()""")
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        assert self._record("B")["spaceId"] == "sb"
+        assert self._record("B")["groupId"] is None  # move-tab: группа очищается
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before
+        assert self._record("A")["spaceId"] == "sa"
+
+    def test_drag_duplicate_onto_twin_not_swallowed_by_noop_guard(self):
+        # Сценарий 4: две одинаковые записи (A, B) — единственные карточки
+        # пространства. Драг A на двойника B («после B», сторона after).
+        # Старый код: no-op-гард «anchorUrl === src.url && side after»
+        # срабатывал на дубле (url якоря === url источника) — дроп глушился,
+        # A оставался на месте. Новый код: гард сравнивает идентичность
+        # записи (якорь B ≠ источник A) — дроп коммитится: A встаёт после B.
+        load_view(self.page, spaces=self.SPACES, last_space="sa",
+                  groups=[{"id": "ga", "name": "GA", "spaceId": "sa", "collapsed": False}],
+                  tabs=[
+                      {"id": "tA", "name": "A", "url": self.URL, "spaceId": "sa", "groupId": "ga"},
+                      {"id": "tB", "name": "B", "url": self.URL, "spaceId": "sa", "groupId": "ga"},
+                  ])
+        self._start_drag(0)  # A (заглушка после A)
+        self._drop_on_card(1)  # B — правая часть («после» B; после хода
+        # заглушки курсор в её новой клетке — sticky-якорь = конец секции,
+        # side after — та же семантика «после B»)
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        assert self._names() == ["B", "A"]  # A закоммичен после B (старый код: no-op)
+        assert self._record("A")["id"] == "tA"
+        assert self._record("B")["id"] == "tB"
+    def test_drop_near_first_copy_anchors_on_it_not_twin(self):
+        # Сценарий 5: посев [A, B, C, D] — A/B двойники. Драг B (ВТОРОЙ
+        # копии) на карточку A (ПЕРВАЯ копия): якорь резолвится в запись A
+        # (идентичность), B садится ПЕРЕД A — относительно первой копии.
+        # Старый код: src резолвился по url в ПЕРВУЮ копию (A) — двигалась
+        # не та запись; финал «A перед A» — no-op, B оставался на месте.
+        self._seed()
+        self._start_drag(1)  # B
+        self._drop_on_card(0)  # A — правая часть; якорь — запись A
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        assert self._names() == ["B", "A", "C", "D"]  # B встал перед A
+        msg = json.loads(self.page.evaluate("JSON.stringify(window.lastMessage)"))
+        assert msg["action"] == "place-tab"
+        assert msg["id"] == "tB"  # источник — ВТОРАЯ копия (id-резолв)
+        assert msg["anchorId"] == "tA"  # якорь — ПЕРВАЯ копия (идентичность)
+        assert msg["anchorIndex"] == 0
+        assert self._record("A")["id"] == "tA"  # A не тронута
+    def test_legacy_place_tab_without_ids_still_works(self):
+        # Сценарий 6: place-tab со СТАРЫМИ index/anchorIndex (без id) —
+        # mock-обработчик падает на legacy-fallback индексов.
+        self._seed()
+        self.page.evaluate("""chrome.runtime.sendMessage({action: 'place-tab',
+          index: 1, anchorIndex: 2, side: 'after', groupId: 'ga'})""")
+        self.page.wait_for_timeout(30)
+        assert self._names() == ["A", "C", "B", "D"]
+        assert self._record("B")["id"] == "tB"
+
+    def test_bg_place_tab_id_resolution_and_legacy_fallback(self):
+        # Сценарий 6b: background.js placeTab — id-резолв источника/якоря;
+        # legacy-индексы (без id) работают; id не найден → no-op.
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME)
+        self.page.evaluate(load_file("background.js") + "; 'loaded'")
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['blattam-tabs'] = [
+            { id: 'tA', name: 'A', url: 'https://dup.com', spaceId: 'sp1' },
+            { id: 'tB', name: 'B', url: 'https://dup.com', spaceId: 'sp1' },
+            { id: 'tC', name: 'C', url: 'https://c.com', spaceId: 'sp1' }
+          ];
+        }""")
+        r = self.page.evaluate("""async () => {
+          const names = () => (chrome.storage.local._data['blattam-tabs'] || []).map(t => t.name);
+          // id-резолв: B после C
+          await placeTab(null, null, 'after', undefined, 'tB', 'tC');
+          const byId = names();
+          // legacy: индексы без id (A=0 «после» C=1 в текущем [A C B])
+          await placeTab(0, 1, 'after', undefined, null, null);
+          const legacy = names();
+          // id не найден → no-op (storage не меняется)
+          await placeTab(null, null, 'after', undefined, 'tZZZ', null);
+          const noop = names();
+          return { byId, legacy, noop };
+        }""")
+        assert r["byId"] == ["A", "C", "B"], r
+        assert r["legacy"] == ["C", "A", "B"], r
+        assert r["noop"] == ["C", "A", "B"], r
+
+    def test_selected_batch_with_duplicates_still_moves_as_block(self):
+        # Сценарий 7: батч-путь (place-tabs) не сломан id-резолвом: выделены
+        # C и D; драг D «перед A» — батч встаёт блоком [C D A B].
+        self._seed()
+        self._select([2, 3])  # C, D (разные url)
+        self._start_drag(3)  # D
+        self.page.wait_for_timeout(50)
+        self.page.evaluate("""(() => {
+          const target = document.querySelectorAll('.tab-card')[0];
+          const r = target.getBoundingClientRect();
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('drop', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true,
+            clientX: r.left + 4, clientY: r.top + r.height / 2
+          }));
+        })()""")
+        self.page.wait_for_timeout(30)
+        msg = json.loads(self.page.evaluate("JSON.stringify(window.lastMessage)"))
+        assert msg["action"] == "place-tabs"
+        assert msg["urls"] == ["https://c.com", "https://d.com"]
+        assert self._names() == ["C", "D", "A", "B"]
+        assert self._record("A")["id"] == "tA"
+        assert self._record("B")["id"] == "tB"
+        self._end_drag()
+
+    def test_rail_drop_opens_url_and_leaves_duplicates_untouched(self):
+        # Сценарий 8: рейка = open-семантика: драг B на #rail-right открывает
+        # url фоновой вкладкой; storage (обе копии) не тронут.
+        self._seed()
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        self._start_drag(1)  # B
+        self.page.evaluate("""(() => {
+          const rail = document.getElementById('rail-right');
+          rail.dispatchEvent(new DragEvent('drop', {dataTransfer: window.__dt, bubbles: true, cancelable: true}));
+        })()""")
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        created = json.loads(self.page.evaluate(
+            "JSON.stringify((chrome.tabs.createdTabs || []).filter(t => t.active === false))"))
+        assert [c["url"] for c in created] == [self.URL]
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before
+        assert self._names() == ["A", "B", "C", "D"]
+
+
 # ==========================================
 #  ЗАПУСК
 # ==========================================
@@ -16369,7 +16642,9 @@ class TestRailDragCloneSize:
          "favIconUrl": "https://fav.example/2.ico", "windowId": 1, "index": 1},
     ]
     SPACES = [{"id": "sp1", "name": "Alpha"}]
-    TABS = [{"name": "Saved", "url": "https://saved.example", "spaceId": "sp1"}]
+    # Волна 3a: явный id в посеве — миграция loadTabs no-op, storage
+    # при отмене драга байт-в-байт равен посеву
+    TABS = [{"id": "t-saved", "name": "Saved", "url": "https://saved.example", "spaceId": "sp1"}]
     GROUPS = []
 
     # === helpers ===
@@ -23081,9 +23356,13 @@ class TestTrash:
         assert len(trash2) == 1, trash2
 
     def test_dedup_same_url_bulk(self):
+        # Волна 3a: две РАЗНЫЕ записи одного пространства различимы по id —
+        # bulk-удаление обеих кладёт В ДВЕ записи корзины (in-space дубли
+        # больше не схлопываются); посев с явными id (миграция на посеве —
+        # no-op, id не переприсваиваются)
         tabs = [
-            {"name": "D1", "url": "https://dup.com"},
-            {"name": "D2", "url": "https://dup.com"},
+            {"id": "t-dup-1", "name": "D1", "url": "https://dup.com"},
+            {"id": "t-dup-2", "name": "D2", "url": "https://dup.com"},
         ]
         load_view(self.page, tabs=tabs)
         self.page.wait_for_timeout(150)
@@ -23091,8 +23370,9 @@ class TestTrash:
         self.page.evaluate("document.getElementById('delete-selected-btn').click()")
         self.page.wait_for_timeout(100)
         trash = read_storage_raw(self.page, "blattam-trash")
-        assert len(trash) == 1, trash
-        assert trash[0]["url"] == "https://dup.com"
+        assert len(trash) == 2, trash
+        assert {t["id"] for t in trash} == {"t-dup-1", "t-dup-2"}, trash
+        assert all(t["url"] == "https://dup.com" for t in trash), trash
         assert read_storage_raw(self.page, "blattam-tabs") == []
 
     def test_trash_count_sublabel(self):
@@ -24917,16 +25197,18 @@ class TestSyncNoPushAfterPull:
 
     def _seed_local_tab(self):
         # Локальная вкладка СТАРШЕ remote — pull реально меняет данные
-        # (прямая запись в _data — без события onChanged)
+        # (прямая запись в _data — без события onChanged); id в посеве
+        # (волна 3a): миграция в loadTabs на pull — no-op, ИНАЧЕ запись без
+        # метки создала бы аларм пуша («сам pull алармов не оставил»)
         self.page.evaluate("""() => {
           chrome.storage.local._data['blattam-tabs'] = [
-            {name: 'L', url: 'https://l.com', spaceId: 'sp1', updatedAt: 1000}
+            {id: 'tl', name: 'L', url: 'https://l.com', spaceId: 'sp1', updatedAt: 1000}
           ];
         }""")
 
     def _pull_gist(self):
         self._mock_gist({"files": {"sync.json": {"content": json.dumps({
-            "tabs": [{"name": "R", "url": "https://r.com", "spaceId": "sp1", "updatedAt": 2000}],
+            "tabs": [{"id": "tr", "name": "R", "url": "https://r.com", "spaceId": "sp1", "updatedAt": 2000}],
             "spaces": [{"id": "sp1", "name": "S1"}],
             "updatedAt": 111
         })}}})
@@ -25743,7 +26025,7 @@ class TestSyncMarkerNoCounter:
         # стартовый ensureSpaces() — no-op → чистая база, своих алармов нет
         page.evaluate("""() => {
           chrome.storage.local._data['blattam-tabs'] = [
-            {name: 'L', url: 'https://l.com', spaceId: 'sp1', updatedAt: 1000}
+            {id: 'tl', name: 'L', url: 'https://l.com', spaceId: 'sp1', updatedAt: 1000}
           ];
           chrome.storage.sync._data['blattam-spaces'] = [{id: 'sp1', name: 'S1'}];
         }""")
@@ -25760,7 +26042,7 @@ class TestSyncMarkerNoCounter:
     def test_identical_pull_then_user_write_alarms(self):
         # gist === локальное состояние: pull применяет нулевые изменения
         body = {"files": {"sync.json": {"content": json.dumps({
-            "tabs": [{"name": "L", "url": "https://l.com", "spaceId": "sp1", "updatedAt": 1000}],
+            "tabs": [{"id": "tl", "name": "L", "url": "https://l.com", "spaceId": "sp1", "updatedAt": 1000}],
             "spaces": [{"id": "sp1", "name": "S1"}],
             "updatedAt": 500
         })}}}
@@ -25922,7 +26204,7 @@ class TestTombstonesDeletedKey:
 class TestSpaceGroupDeleteToTrash:
     """Каскадное удаление пространства/группы уходит вкладкам в корзину
     (background.js removeTabsToTrash): запись = полный объект вкладки +
-    deletedAt (мс); дедупликация по url (существующая корзина / батч);
+    deletedAt (мс); дедупликация по составному ключу url+spaceId (существующая корзина / батч);
     пустая группа — корзина не меняется; restore через модалку корзины;
     i18n confirm-текстов с корзинной формулировкой (ru)."""
 
@@ -25965,12 +26247,20 @@ class TestSpaceGroupDeleteToTrash:
         self._load_bg()
         b = call_msg(self.page, "create-space", name="B")
         send_msg(self.page, "add-tab", name="InB", url="https://in.com", spaceId=b["id"])
-        # посеянная запись с тем же url — удаление не дублирует её
-        self.page.evaluate("""() => {
-          chrome.storage.local._data['blattam-trash'] = [
-            {name: 'Old', url: 'https://in.com', spaceId: 'sp-old', deletedAt: 1111}
-          ];
+        # посеянная запись с той же идентичностью (id — волна 3a: trashKey
+        # id-приоритетный) — удаление не дублирует её (дедуп по id, а не по
+        # url одному: двойник того же url в другом пространстве — отдельная запись)
+        inb_id = self.page.evaluate("""() => {
+          const tabs = chrome.storage.local._data['blattam-tabs'] || [];
+          const t = tabs.find(x => x && x.name === 'InB');
+          return t ? t.id : null;
         }""")
+        assert inb_id, "add-tab не присвоил id"
+        self.page.evaluate("""(a) => {
+          chrome.storage.local._data['blattam-trash'] = [
+            {id: a.id, name: 'Old', url: 'https://in.com', spaceId: a.sp, deletedAt: 1111}
+          ];
+        }""", {"id": inb_id, "sp": b["id"]})
         res = call_msg(self.page, "delete-space", id=b["id"])
         assert res is True
         trash = read_storage_raw(self.page, "blattam-trash")
@@ -26061,6 +26351,222 @@ class TestSpaceGroupDeleteToTrash:
         expected = self.page.evaluate("I18N.ru['delete_group_confirm'].split('{name}').join('Dev')")
         assert msgs[0] == expected, msgs
         assert "корзин" in msgs[0], msgs
+
+
+# ==========================================
+#  UNITS: Дубли одного URL в разных пространствах — точечная идентичность
+#  записей корзины (объекты-записи + составной ключ url+spaceId)
+# ==========================================
+
+class TestDuplicateUrlTrash:
+    """view.js + background.js: тождество записей корзины — НЕ url alone.
+    Дубли одного url в РАЗНЫХ пространствах легальны (save-дедуп по
+    url+space): удаление одной копии не затрагивает двойников в других
+    пространствах; sendTabsToTrash/restoreFromTrash/deleteFromTrash убирают
+    объекты-записи, дедуп корзины и «страховка от дублей» — составной ключ
+    url+spaceId; bulk-delete guard'ом ограничен активным пространством;
+    renderTrashList при дублях url показывает имя пространства."""
+
+    SPACES = [
+        {"id": "sp1", "name": "Main"},
+        {"id": "sp2", "name": "Work"},
+    ]
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    def _load_bg(self):
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME)
+        self.page.evaluate(load_file("background.js") + "; 'loaded'")
+
+    def _open_trash(self):
+        self.page.evaluate("document.getElementById('trash-btn').click()")
+        self.page.wait_for_timeout(150)
+
+    def _space_labels(self):
+        return json.loads(self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#trash-list .trash-row')]"
+            ".map(r => { const s = r.querySelector('.trash-row-space'); return s ? s.textContent : null; }))"))
+
+    # 1) удалить одну из двух cross-space копий — вторая жива
+
+    def test_delete_one_cross_space_copy_leaves_twin(self):
+        """✕ на карточке D1 (активное sp1): D2 (sp2) жив, в корзине одна
+        запись с spaceId удалённой."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1"},
+            {"name": "D2", "url": "https://dup.com", "spaceId": "sp2"},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [t["name"] for t in tabs] == ["D2"], tabs
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 1, trash
+        assert trash[0]["name"] == "D1" and trash[0]["spaceId"] == "sp1", trash
+        assert trash[0].get("deletedAt", 0) > 0
+
+    # 2) удалить обе копии — две записи в корзине
+
+    def test_delete_both_copies_makes_two_trash_records(self):
+        """✕ D1 (sp1) → чип sp2 → ✕ D2: две записи корзины (ключи url+spaceId
+        различаются); url-дедуп больше не схлопывает их в одну."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1"},
+            {"name": "D2", "url": "https://dup.com", "spaceId": "sp2"},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.space-chip[data-space-id=\"sp2\"]').click()")
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        assert read_storage_raw(self.page, "blattam-tabs") == []
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 2, trash
+        assert {(t["name"], t["spaceId"]) for t in trash} == {("D1", "sp1"), ("D2", "sp2")}, trash
+
+    # 3) вернуть одну из двух записей корзины
+
+    def test_restore_one_of_two_trash_records(self):
+        """«Вернуть» D1 из корзины с двумя дублями: D1 снова живая, D2
+        остаётся в корзине, дублей среди живых нет."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"name": "Other", "url": "https://other.com", "spaceId": "sp1"},
+        ], trash=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 1000},
+            {"name": "D2", "url": "https://dup.com", "spaceId": "sp2", "deletedAt": 2000},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        self.page.evaluate("document.querySelector('#trash-list .trash-row button').click()")
+        self.page.wait_for_timeout(150)
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert [t["name"] for t in trash] == ["D2"], trash
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert len(tabs) == 2, tabs
+        restored = [t for t in tabs if t["url"] == "https://dup.com"]
+        assert len(restored) == 1 and restored[0]["name"] == "D1", tabs
+        assert "deletedAt" not in restored[0], restored
+
+    # 4) возврат при живом двойнике того же url в другом пространстве
+
+    def test_restore_keeps_live_twin_in_other_space(self):
+        """Возврат D1 (sp1) при живом двойнике того же url в sp2: двойник
+        не тронут (url-фильтр «страховки от дублей» стирал его раньше)."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"name": "LiveTwin", "url": "https://dup.com", "spaceId": "sp2"},
+        ], trash=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 1000},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        self.page.evaluate("document.querySelector('#trash-list .trash-row button').click()")
+        self.page.wait_for_timeout(150)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert len(tabs) == 2, tabs
+        assert sorted(t["name"] for t in tabs) == ["D1", "LiveTwin"], tabs
+        by_name = {t["name"]: t for t in tabs}
+        assert by_name["D1"]["spaceId"] == "sp1", tabs
+        assert by_name["LiveTwin"]["spaceId"] == "sp2", tabs
+        assert read_storage_raw(self.page, "blattam-trash") == []
+
+    # 5) «Удалить навсегда» одной строки
+
+    def test_delete_forever_one_of_two_duplicates(self):
+        """«Удалить навсегда» D1: D2 остаётся в корзине; надгробие
+        (blattam-deleted, url-keyed) на месте."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 1000},
+            {"name": "D2", "url": "https://dup.com", "spaceId": "sp2", "deletedAt": 2000},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("window.confirm = () => true;")
+        self._open_trash()
+        self.page.evaluate("document.querySelectorAll('#trash-list .trash-row button')[1].click()")
+        self.page.wait_for_timeout(150)
+        remaining = read_storage_raw(self.page, "blattam-trash")
+        assert [t["name"] for t in remaining] == ["D2"], remaining
+        deleted = read_local(self.page, "blattam-deleted") or []
+        assert deleted == [{"url": "https://dup.com", "deletedAt": 1000}], deleted
+
+    # 6) bulk-delete с дублями — только активное пространство
+
+    def test_bulk_delete_only_active_space(self):
+        """Выбор всех видимых карточек sp1 + «✕ Удалить»: уходят D1 и U3;
+        T2 (тот же url, sp2) не затронут — guard по активному пространству."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1"},
+            {"name": "U3", "url": "https://uniq.com", "spaceId": "sp1"},
+            {"name": "T2", "url": "https://dup.com", "spaceId": "sp2"},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-select').forEach(cb => cb.click())")
+        self.page.evaluate("document.getElementById('delete-selected-btn').click()")
+        self.page.wait_for_timeout(150)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [t["name"] for t in tabs] == ["T2"], tabs
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert sorted(t["name"] for t in trash) == ["D1", "U3"], trash
+
+    # 7) метка пространства в строке корзины
+
+    def test_trash_row_shows_space_name_on_duplicate_urls(self):
+        """Два дубля одного url: в строках показывается имя пространства
+        (.trash-row-space) — иначе строки неразличимы."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
+            {"name": "D1", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 1},
+            {"name": "D2", "url": "https://dup.com", "spaceId": "sp2", "deletedAt": 2},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        assert self._space_labels() == ["Main", "Work"]
+
+    def test_trash_row_hides_space_label_without_duplicates(self):
+        """Без дублей url метка пространства не показывается (даже если у
+        записей разные пространства)."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
+            {"name": "T1", "url": "https://t1.com", "spaceId": "sp1", "deletedAt": 1},
+            {"name": "T2", "url": "https://t2.com", "spaceId": "sp2", "deletedAt": 2},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        assert self._space_labels() == [None, None]
+
+    # 8) background.js removeTabsToTrash: составной ключ
+
+    def test_remove_tabs_to_trash_dedups_by_id(self):
+        """Две копии одного url в разных пространствах: удаление пространства
+        A кладёт запись (id отличается от посевной записи в B — дедуп не
+        схлопывает); удаление пространства B НЕ дублирует посевную запись
+        (тот же id — волна 3a: trashKey id-приоритетный)."""
+        self._load_bg()
+        a = call_msg(self.page, "create-space", name="A")
+        b = call_msg(self.page, "create-space", name="B")
+        send_msg(self.page, "add-tab", name="TA", url="https://dup.com", spaceId=a["id"])
+        send_msg(self.page, "add-tab", name="TB", url="https://dup.com", spaceId=b["id"])
+        # посев: в корзине уже есть запись с id вкладки TB (та же идентичность)
+        tb_id = self.page.evaluate("""() => {
+          const tabs = chrome.storage.local._data['blattam-tabs'] || [];
+          const t = tabs.find(x => x && x.name === 'TB');
+          return t ? t.id : null;
+        }""")
+        assert tb_id, "add-tab не присвоил id"
+        self.page.evaluate("""(a) => {
+          chrome.storage.local._data['blattam-trash'] = [
+            {id: a.id, name: 'Pre', url: 'https://dup.com', spaceId: a.sp, deletedAt: 555}
+          ];
+        }""", {"id": tb_id, "sp": b["id"]})
+        assert call_msg(self.page, "delete-space", id=a["id"]) is True
+        assert call_msg(self.page, "delete-space", id=b["id"]) is True
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 2, trash
+        keys = {(t["name"], t["spaceId"]) for t in trash}
+        assert keys == {("Pre", b["id"]), ("TA", a["id"])}, trash
 
 
 class TestGroupCollapseMetaCount:
@@ -26395,3 +26901,225 @@ class TestMoreCustomization:
         self.page.keyboard.press("Escape")
         self.page.wait_for_timeout(100)
         assert self.page_errors == []
+
+
+class TestTabIdMigration:
+    """background.js + view.js: id вкладок — уникальный при создании;
+    count-based идемпотентная миграция старых данных (на мигрированных —
+    полный no-op: НИКАКИХ записей, повторная загрузка id не меняет);
+    корзина/удаление различают ОДИНАКОВЫЕ записи в ОДНОМ пространстве
+    по id (trashKey id-приоритетный, fallback — url+spaceId)."""
+
+    SPACES = [
+        {"id": "sp1", "name": "Main"},
+        {"id": "sp2", "name": "Work"},
+    ]
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    def _load_bg(self):
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME)
+        self.page.evaluate(load_file("background.js") + "; 'loaded'")
+
+    def _open_trash(self):
+        self.page.evaluate("document.getElementById('trash-btn').click()")
+        self.page.wait_for_timeout(150)
+
+    # 1) background: loadTabs присваивает id записям без id; повтор — no-op
+
+    def test_bg_loadtabs_migrates_ids_idempotent(self):
+        """Две записи без id → loadTabs: обоим присвоен уникальный id,
+        storage перезаписан; ВТОРОЙ loadTabs — id стабильны, НОЛЬ записей
+        (идемпотентная миграция, без цикла записи)."""
+        self._load_bg()
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['blattam-tabs'] = [
+            { name: 'A', url: 'https://a.com', spaceId: 'sp1' },
+            { name: 'B', url: 'https://b.com', spaceId: 'sp1' }
+          ];
+        }""")
+        r = self.page.evaluate("""async () => {
+          const t1 = await loadTabs();
+          window.__bgSets = 0;
+          const orig = chrome.storage.local.set.bind(chrome.storage.local);
+          chrome.storage.local.set = (d, cb) => { window.__bgSets++; return orig(d, cb); };
+          const t2 = await loadTabs();
+          return {
+            ids1: t1.map(t => t.id),
+            ids2: t2.map(t => t.id),
+            sets: window.__bgSets,
+            stored: (chrome.storage.local._data['blattam-tabs'] || []).map(t => t.id)
+          };
+        }""")
+        assert all(r["ids1"]), r
+        assert len(set(r["ids1"])) == 2, r
+        assert r["ids1"] == r["ids2"] == r["stored"], r
+        assert r["sets"] == 0, r  # повторная загрузка — ни одной записи
+
+    # 2) migrateTabIds: дубли id переприсвоены; уникальные — no-op
+
+    def test_migrate_tab_ids_duplicates_and_noop(self):
+        """Двойной id → обе записи переприсвоены, все id уникальны,
+        чужой уникальный id не тронут; на уникальных массиве — changed=false."""
+        self._load_bg()
+        r = self.page.evaluate("""() => {
+          const dup = [{ id: 'x1', name: 'A' }, { id: 'x1', name: 'B' }, { id: 'u', name: 'C' }];
+          const changedDup = migrateTabIds(dup);
+          const uniq = [{ id: 'a' }, { id: 'b' }];
+          const changedUniq = migrateTabIds(uniq);
+          return {
+            changedDup: changedDup,
+            dupIds: dup.map(t => t.id),
+            changedUniq: changedUniq,
+            uniqIds: uniq.map(t => t.id)
+          };
+        }""")
+        assert r["changedDup"] is True, r
+        assert len(set(r["dupIds"])) == 3, r
+        assert r["dupIds"][2] == "u", r  # уникальный id сохранён
+        assert r["changedUniq"] is False, r
+        assert r["uniqIds"] == ["a", "b"], r
+
+    # 3) view.js loadData: миграция при загрузке — ОДНА запись, без цикла
+
+    def test_view_loaddata_migrates_once_no_loop(self):
+        """Сеяный storage без id → после загрузки все записи с уникальными
+        id; blattam-tabs перезаписан РОВНО ОДИН раз; повторные записи
+        отсутствуют (onChanged не пишет — иначе цикл); pageerror нет."""
+        errs = []
+        self.page.on("pageerror", lambda err: errs.append(str(err)))
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME + """
+          chrome.storage.local._data['blattam-tabs'] = [
+            { name: 'A', url: 'https://a.com', spaceId: 'sp1' },
+            { name: 'B', url: 'https://b.com', spaceId: 'sp1' }
+          ];
+          chrome.storage._data['blattam-spaces'] = """ + json.dumps(self.SPACES) + """;
+          chrome.storage._data['blattam-last-space'] = "sp1";
+          window.__localWrites = [];
+          var origLocal = chrome.storage.local.set.bind(chrome.storage.local);
+          chrome.storage.local.set = (d, cb) => {
+            if (d) Object.keys(d).forEach(k => window.__localWrites.push(k));
+            return origLocal(d, cb);
+          };
+        """)
+        self.page.evaluate("document.body.innerHTML = " + json.dumps(VIEW_DOM))
+        self.page.evaluate(load_file("i18n.js") + "; 'i18n'")
+        self.page.evaluate(load_file("view.js") + "; 'loaded'")
+        self.page.wait_for_timeout(300)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert all(t.get("id") for t in tabs), tabs
+        assert len({t["id"] for t in tabs}) == 2, tabs
+        writes1 = list(self.page.evaluate("window.__localWrites"))
+        assert writes1.count("blattam-tabs") == 1, writes1  # РОВНО одна запись
+        self.page.wait_for_timeout(400)
+        assert list(self.page.evaluate("window.__localWrites")) == writes1  # цикл отсутствует
+        assert errs == [], errs
+
+    # 4) создание: новая запись получает id (background addTab + view-фабрика)
+
+    def test_new_records_get_id(self):
+        """background addTab → запись в storage с id (префикс 't');
+        view makeSavedTabFromBrowser (saveBtToCenter-фабрика) → id есть."""
+        self._load_bg()
+        self.page.evaluate("""async () => { await addTab('N', 'https://n.com', 'sp1'); }""")
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert len(tabs) == 1, tabs
+        assert str(tabs[0].get("id", "")).startswith("t"), tabs
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[])
+        self.page.wait_for_timeout(150)
+        tab = self.page.evaluate(
+            "makeSavedTabFromBrowser({ title: 'X', url: 'https://x.com' }, null)")
+        assert str(tab.get("id", "")).startswith("t"), tab
+
+    # 5) in-space дубли: удалить одну — вторая жива, корзина — её id
+
+    def test_in_space_duplicate_delete_one_leaves_twin(self):
+        """Две записи с ОДИНАКОВЫМ url+spaceId (разные id): ✕ на первой —
+        во второй карточка живёт, в корзине одна запись с id удалённой
+        (trashKey id-приоритетный — дубль не схлопывается)."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"id": "i1", "name": "D1", "url": "https://dup.com", "spaceId": "sp1"},
+            {"id": "i2", "name": "D2", "url": "https://dup.com", "spaceId": "sp1"},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [t["id"] for t in tabs] == ["i2"], tabs
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 1, trash
+        assert trash[0]["id"] == "i1" and trash[0]["name"] == "D1", trash
+
+    # 6) удалить обе in-space копии — две записи корзины
+
+    def test_in_space_duplicate_delete_both_two_trash_records(self):
+        """✕ обеих записей с одинаковым url+spaceId: две записи корзины
+        (ключи 'id:i1'/'id:i2' различаются), живых вкладок нет."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"id": "i1", "name": "D1", "url": "https://dup.com", "spaceId": "sp1"},
+            {"id": "i2", "name": "D2", "url": "https://dup.com", "spaceId": "sp1"},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelector('.tab-remove').click()")
+        self.page.wait_for_timeout(150)
+        assert read_storage_raw(self.page, "blattam-tabs") == []
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 2, trash
+        assert {t["id"] for t in trash} == {"i1", "i2"}, trash
+
+    # 7) возврат одной из двух in-space записей корзины
+
+    def test_restore_one_of_two_in_space_trash_duplicates(self):
+        """Возврат D1 (i1) из корзины с двойником того же url+spaceId
+        (i2): D1 снова живая (id сохранён), D2 — в корзине, живой
+        записи не тронута, страховка от дублей по id её не стёрла."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[
+            {"id": "live", "name": "Live", "url": "https://live.com", "spaceId": "sp1"},
+        ], trash=[
+            {"id": "i1", "name": "D1", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 1000},
+            {"id": "i2", "name": "D2", "url": "https://dup.com", "spaceId": "sp1", "deletedAt": 2000},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        self.page.evaluate("document.querySelector('#trash-list .trash-row button').click()")
+        self.page.wait_for_timeout(150)
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert [t["id"] for t in trash] == ["i2"], trash
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert sorted(t["id"] for t in tabs) == ["i1", "live"], tabs
+        restored = [t for t in tabs if t["id"] == "i1"]
+        assert len(restored) == 1 and "deletedAt" not in restored[0], tabs
+
+    # 8) legacy-записи корзины без id: fallback-ключ работает
+
+    def test_legacy_trash_without_id_fallback(self):
+        """Записи корзины БЕЗ id (legacy): «Удалить навсегда» и «Вернуть»
+        не падают — trashKey откатывается на url+spaceId."""
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
+            {"name": "L1", "url": "https://l.com", "spaceId": "sp1", "deletedAt": 1000},
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("window.confirm = () => true;")
+        self._open_trash()
+        self.page.evaluate("document.querySelectorAll('#trash-list .trash-row button')[1].click()")
+        self.page.wait_for_timeout(150)
+        assert read_storage_raw(self.page, "blattam-trash") == []
+        deleted = read_local(self.page, "blattam-deleted") or []
+        assert deleted == [{"url": "https://l.com", "deletedAt": 1000}], deleted
+        # возврат legacy-записи без id — fallback-ключ, без падения
+        load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
+            {"name": "L2", "url": "https://l2.com", "spaceId": "sp1", "deletedAt": 1000},
+        ])
+        self.page.wait_for_timeout(150)
+        self._open_trash()
+        self.page.evaluate("document.querySelector('#trash-list .trash-row button').click()")
+        self.page.wait_for_timeout(150)
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert len(tabs) == 1 and tabs[0]["name"] == "L2", tabs
+        assert read_storage_raw(self.page, "blattam-trash") == []
