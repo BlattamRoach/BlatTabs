@@ -360,6 +360,7 @@ let selectedUrls = new Set(); // выбор вкладок для массово
 window.blatamFx = { slideMs: 200, settleMs: 180, liftScale: 1.02 };
 
 let dragSourceUrl = null; // URL перетаскиваемой карточки (для reorder; индексы в payload могут устареть)
+let dragSourceId = null; // id перетаскиваемой карточки (точечная идентичность драга)
 let dragSourceCardEl = null; // DOM-элемент перетаскиваемой карточки (исключается из расчёта зазора)
 let dragCardSize = null; // размер схваченной карточки (w/h) — снят до хайда (display:none → rects 0×0)
 let dragGhostSlot = null; // ghost-slot: пустая заглушка размера карточки на её месте в сетке
@@ -437,6 +438,22 @@ let pendingCardClickAfterDrag = false; // one-shot: ложный post-drop-кл�
 
 function genId(prefix) {
   return (prefix || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// Id вкладок: count-based идемпотентная миграция (копия background.js).
+// На уже мигрированных данных — полный no-op (false, НИКАКИХ записей).
+function migrateTabIds(tabs) {
+  if (!Array.isArray(tabs)) return false;
+  const counts = new Map();
+  for (const t of tabs) {
+    if (t && t.id != null) counts.set(t.id, (counts.get(t.id) || 0) + 1);
+  }
+  let changed = false;
+  for (const t of tabs) {
+    if (!t) continue;
+    if (t.id == null || counts.get(t.id) > 1) { t.id = genId('t'); changed = true; }
+  }
+  return changed;
 }
 
 // Отмечаем открытую/закрытую модалку (для global keydown-гарда)
@@ -537,6 +554,9 @@ function loadData() {
       if (t && !t.spaceId) { t.spaceId = spaces[0].id; tabsChanged = true; }
     });
     if (tabsChanged) localUpdates['blattam-tabs'] = tabs;
+
+    // Id вкладок: count-based миграция (no-op на мигрированных — без лишних записей)
+    if (migrateTabIds(tabs)) localUpdates['blattam-tabs'] = tabs;
 
     // Активное пространство: последнее посещённое (blattam-last-space),
     // если оно ещё существует, иначе первое
@@ -1433,7 +1453,7 @@ function appendGroupBar(g, memberCount) {
     // (anchorIndex null); карточка своей группы — no-op. Выделенный батч —
     // целиком (place-tabs), если хотя бы одна его вкладка не в этой группе.
     if (dragSourceUrl && !groupVisibleCardCount(g.id)) {
-      const src = allTabs.find(t => t.url === dragSourceUrl && t.spaceId === activeSpaceId);
+      const src = allTabs.find(t => t.id === dragSourceId);
       if (!src) return;
       // Свернутая группа: вкладка в неё ушла — разворачиваем (вкладка видна)
       expandGroupForDrop(g.id);
@@ -1448,7 +1468,7 @@ function appendGroupBar(g, memberCount) {
         }
       } else if (src.groupId !== g.id) {
         chrome.runtime.sendMessage({ action: 'place-tab', index: allTabs.indexOf(src),
-          anchorIndex: null, side: 'after', groupId: g.id });
+          anchorIndex: null, side: 'after', groupId: g.id, id: src.id != null ? src.id : null });
       }
     }
   });
@@ -1654,26 +1674,39 @@ function loadTrash() {
   });
 }
 
+// Ключ записи корзины: id (если есть) — иначе составной url + NUL + spaceId
+// (fallback для legacy-записей без id). Точечная идентичность: дубли одного
+// url в РАЗНЫХ пространствах легальны (save-дедуп по url+space), а одинаковые
+// записи в ОДНОМ пространстве различимы по id — дедуп/сравнение по url одному
+// стирало бы двойников.
+function trashKey(x) {
+  if (x && x.id != null) return 'id:' + x.id;
+  return (x && x.url ? x.url : '') + '\u0000' + (x && x.spaceId ? x.spaceId : '');
+}
+
 // Отправить вкладки в корзину: убрать из allTabs, дописать записи с
-// deletedAt в blattam-trash (дедупликация по url — уже в корзине не
-// дублируем), ОДНОЙ записью положить оба ключа в storage, снять выбор
-// удалённых, перерисовать сетку. Вызывается из трёх точек удаления:
-// ✕ на карточке, «✕ Удалить» (выделенные), клавиша Delete/Backspace.
+// deletedAt в blattam-trash (дедупликация по ключу trashKey: id, иначе
+// url+spaceId — уже в корзине не дублируем), ОДНОЙ записью положить оба ключа в storage,
+// снять выбор удалённых, перерисовать сетку. Из allTabs убираются ровно
+// переданные объекты-записи (не URL-матчинг). Вызывается из трёх точек
+// удаления: ✕ на карточке, «✕ Удалить» (выделенные), клавиша Delete/Backspace.
 function sendTabsToTrash(tabs) {
   if (!tabs || tabs.length === 0) return;
+  const recs = new Set(tabs);
   const urls = new Set(tabs.map(t => t.url));
   const now = Date.now();
-  const inTrash = new Set(trashTabs.map(x => x.url));
+  const inTrash = new Set(trashTabs.map(trashKey));
   const seen = new Set();
   for (const t of tabs) {
-    if (inTrash.has(t.url) || seen.has(t.url)) continue; // дедупликация по url
-    seen.add(t.url);
+    const k = trashKey(t);
+    if (inTrash.has(k) || seen.has(k)) continue; // дедупликация по url+spaceId
+    seen.add(k);
     const rec = Object.assign({}, t);
     delete rec.deletedAt;
     rec.deletedAt = now;
     trashTabs.push(rec);
   }
-  allTabs = allTabs.filter(t => !urls.has(t.url));
+  allTabs = allTabs.filter(t => !recs.has(t)); // ровно переданные объекты-записи
   for (const u of selectedUrls) if (urls.has(u)) selectedUrls.delete(u);
   chrome.storage.local.set({ 'blattam-tabs': allTabs, 'blattam-trash': trashTabs });
   // onChanged (blattam-trash) обновит счётчик/модалку; сетку рендерим сразу
@@ -1686,7 +1719,7 @@ function sendTabsToTrash(tabs) {
 // без группы — как при обычном добавлении)
 function restoreFromTrash(records) {
   if (!records || records.length === 0) return;
-  const urls = new Set(records.map(r => r.url));
+  const recs = new Set(records);
   const restored = records.map(r => {
     const rec = Object.assign({}, r);
     delete rec.deletedAt;
@@ -1696,8 +1729,13 @@ function restoreFromTrash(records) {
     if (rec.groupId != null && !allGroups.some(g => g.id === rec.groupId)) rec.groupId = null;
     return rec;
   });
-  trashTabs = trashTabs.filter(x => !urls.has(x.url));
-  allTabs = allTabs.filter(t => !urls.has(t.url)); // страховка от дублей по url
+  trashTabs = trashTabs.filter(x => !recs.has(x)); // ровно переданные записи
+  // страховка от дублей: из живых убираем только записи с тем же составным
+  // ключом (url+spaceId), что у возвращаемой записи — ПОСЛЕ fallback-
+  // присвоения spaceId; двойники того же url в других пространствах не
+  // затрагиваются
+  const liveKeys = new Set(restored.map(r => trashKey(r)));
+  allTabs = allTabs.filter(t => !liveKeys.has(trashKey(t)));
   allTabs = allTabs.concat(restored);
   chrome.storage.local.set({ 'blattam-tabs': allTabs, 'blattam-trash': trashTabs });
   if (trashModal && trashModal.classList.contains('open')) renderTrashList();
@@ -1722,9 +1760,11 @@ async function rememberTombstones(removed) {
 // trash_clear_confirm)
 async function deleteFromTrash(records) {
   if (!records || records.length === 0) return;
-  const urls = new Set(records.map(r => r.url));
+  const recs = new Set(records);
   await rememberTombstones(records);
-  trashTabs = trashTabs.filter(x => !urls.has(x.url));
+  // убираем только переданные записи-объекты; надгробия (rememberTombstones)
+  // остаются url-keyed — семантика mergeTabs не меняется
+  trashTabs = trashTabs.filter(x => !recs.has(x));
   chrome.storage.local.set({ 'blattam-trash': trashTabs });
   if (trashModal && trashModal.classList.contains('open')) renderTrashList();
 }
@@ -1764,13 +1804,22 @@ function formatTrashDate(ts) {
 }
 
 // Рендер списка корзины: строка .trash-row = имя + url (truncate по CSS)
-// + дата удаления + «Вернуть» + «Удалить навсегда» (confirm)
+// + дата удаления + имя пространства (при дублях url в корзине) + «Вернуть»
+// + «Удалить навсегда» (confirm)
 function renderTrashList() {
   if (!trashList) return;
   trashList.innerHTML = '';
   const empty = trashTabs.length === 0;
   if (trashEmpty) trashEmpty.style.display = empty ? '' : 'none';
   trashList.style.display = empty ? 'none' : '';
+  // URL с 2 и более записями в корзине — дубли: их строкам добавляем имя
+  // пространства (иначе две одинаковые строки неразличимы)
+  const urlCount = {};
+  for (const rec of trashTabs) {
+    const u = rec.url || '';
+    urlCount[u] = (urlCount[u] || 0) + 1;
+  }
+  const dupUrls = new Set(Object.keys(urlCount).filter(u => urlCount[u] > 1));
   for (const rec of trashTabs) {
     const row = document.createElement('div');
     row.className = 'trash-row';
@@ -1807,6 +1856,17 @@ function renderTrashList() {
     urlEl.textContent = rec.url || '';
     main.appendChild(nameEl);
     main.appendChild(urlEl);
+    if (dupUrls.has(rec.url || '')) {
+      // дубль url: показываем имя пространства (само имя, не i18n-ключ);
+      // пространства нет в allSpaces — метку не показываем (не падаем)
+      const sp = allSpaces.find(s => s && s.id === rec.spaceId);
+      if (sp && sp.name) {
+        const spaceEl = document.createElement('span');
+        spaceEl.className = 'trash-row-space';
+        spaceEl.textContent = sp.name;
+        main.appendChild(spaceEl);
+      }
+    }
 
     const dateEl = document.createElement('span');
     dateEl.className = 'trash-row-date';
@@ -2795,28 +2855,30 @@ function isLastVisibleOfSection(card) {
 function slotAnchorResolution(anchor) {
   if (!anchor || !anchor.el) return null;
   const section = slotSection(anchor);
-  let anchorUrl, side = anchor.side;
+  let anchorUrl, anchorTab = null, side = anchor.side;
   if (anchor.el.classList.contains('tab-card') && anchor.side === 'before') {
-    anchorUrl = anchor.el.__tab.url; // перед видимой карточкой X
+    anchorTab = anchor.el.__tab;
+    anchorUrl = anchorTab.url; // перед видимой карточкой X
   } else if (anchor.el.classList.contains('tab-card')) {
     if (isLastVisibleOfSection(anchor.el)) {
       const t = sectionTabFull(section, true); // end of section (= end of list)
       if (!t) return null;
-      anchorUrl = t.url; side = 'after';
+      anchorTab = t; anchorUrl = t.url; side = 'after';
     } else {
-      anchorUrl = anchor.el.__tab.url; // mid-section: right after the anchor card
+      anchorTab = anchor.el.__tab;
+      anchorUrl = anchorTab.url; // mid-section: right after the anchor card
       side = 'after';
     }
   } else if (anchor.side === 'after') {
     const t = sectionTabFull(section, false); // начало секции
     if (!t) return null;
-    anchorUrl = t.url; side = 'before';
+    anchorTab = t; anchorUrl = t.url; side = 'before';
   } else {
     const t = sectionTabFull(section, true); // конец предыдущей секции
     if (!t) return null;
-    anchorUrl = t.url; side = 'after';
+    anchorTab = t; anchorUrl = t.url; side = 'after';
   }
-  return { anchorUrl, side, section };
+  return { anchorUrl, anchorTab, side, section };
 }
 
 function placeCardToSlot(src, anchor) {
@@ -2825,18 +2887,25 @@ function placeCardToSlot(src, anchor) {
   if (from === -1) return;
   const res = slotAnchorResolution(anchor);
   if (!res) return;
-  const { anchorUrl, side, section } = res;
-  const anchorIndex = allTabs.findIndex(t => t.url === anchorUrl);
+  const { anchorUrl, anchorTab, side, section } = res;
+  // Якорь — идентичность записи (объект из __tab/секции), НЕ URL-поиск: при
+  // дублях url в одном пространстве find(url) берёт ПЕРВУЮ копию — не тот
+  // якорь. Fallback (запись не в allTabs) — прежний поиск по url + guard
+  // активного пространства.
+  const anchorIndex = anchorTab != null ? allTabs.indexOf(anchorTab)
+    : allTabs.findIndex(t => t.url === anchorUrl && t.spaceId === activeSpaceId);
   if (anchorIndex === -1) return;
   const batch = dragBatchUrls;
-  if (batch && batch.length > 1) return placeBatchToSlot(batch, anchorUrl, side, section);
-  // Дроп в СВОЁ место исходной карточки (якорь — сама исходная, сторона
-  // «после»): no-op — позиция и группа не меняются
-  if (anchorUrl === src.url && side === 'after') return;
+  if (batch && batch.length > 1) return placeBatchToSlot(batch, anchorUrl, side, section, anchorTab);
+  // Дроп в СВОЁ место исходной карточки (якорь — сама исходная ЗАПИСЬ,
+  // сторона «после»): no-op — позиция и группа не меняются. Сравнение по
+  // идентичности записи, НЕ по url — иначе дубликаты глушат legit-дроп.
+  if (side === 'after' && (anchorTab === src || (anchorTab == null && anchorUrl === src.url))) return;
   let a = anchorIndex > from ? anchorIndex - 1 : anchorIndex;
   const finalAt = side === 'before' ? a : Math.min(a + 1, allTabs.length - 1);
   if (finalAt === from && section === tabGroupOf(src)) return;
-  chrome.runtime.sendMessage({ action: 'place-tab', index: from, anchorIndex, side, groupId: section });
+  chrome.runtime.sendMessage({ action: 'place-tab', index: from, anchorIndex, side, groupId: section,
+    id: src.id != null ? src.id : null, anchorId: anchorTab != null && anchorTab.id != null ? anchorTab.id : null });
   // Свернутая группа-секция слота: вкладка в неё ушла — разворачиваем
   expandGroupForDrop(section);
 }
@@ -2845,11 +2914,14 @@ function placeCardToSlot(src, anchor) {
 // исходный) встают на позицию слота блоком и получают группу секции слота.
 // Симуляция по allTabs: если порядок И группы батча не меняются — no-op
 // (сообщение не шлётся, перерисовки нет).
-function placeBatchToSlot(batch, anchorUrl, side, section) {
+function placeBatchToSlot(batch, anchorUrl, side, section, anchorTab) {
   const urlsSet = new Set(batch);
   const moved = allTabs.filter(t => urlsSet.has(t.url));
   if (!moved.length) return;
-  const a = allTabs.findIndex(t => t.url === anchorUrl);
+  // Якорь — идентичность записи (объект), если доступна; иначе URL-поиск
+  // с guard активного пространства (проводной батч-путь остаётся URL-based).
+  const a = anchorTab != null ? allTabs.indexOf(anchorTab)
+    : allTabs.findIndex(t => t.url === anchorUrl && t.spaceId === activeSpaceId);
   if (a === -1) return;
   let removedBefore = 0;
   for (let i = 0; i < a; i++) if (urlsSet.has(allTabs[i].url)) removedBefore++;
@@ -2997,7 +3069,7 @@ document.addEventListener('drop', (e) => {
     removeGhostSlot();
     return;
   }
-  const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
+  const src = allTabs.find(tb => tb.id === dragSourceId);
   if (!src) return;
   e.preventDefault();
   placeCardToSlot(src, cursorCardAnchor(e.clientX, e.clientY));
@@ -3037,7 +3109,7 @@ if (railRight) {
   });
   railRight.addEventListener('drop', (e) => {
     if (!dragSourceUrl || dragSourceGroupId || !e.dataTransfer) return;
-    const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
+    const src = allTabs.find(tb => tb.id === dragSourceId);
     if (!src) return;
     e.preventDefault();
     railRight.classList.remove('rail-drag-over'); // коммит — тёплый тон снят
@@ -3057,6 +3129,7 @@ if (railRight) {
 // trusted dragstart может заклинить нативный драг — known Chrome quirk).
 function beginCardDrag(tab, cardEl, sync) {
   dragSourceUrl = tab.url;
+  dragSourceId = tab.id || null;
   dragSourceCardEl = cardEl;
   pdLastTouchCard = null; // fresh drag — no card touched yet
   pdLastTouchAnchor = null;
@@ -3081,7 +3154,7 @@ function beginCardDrag(tab, cardEl, sync) {
   const applyGhost = () => {
     // Перерисовка во время драга уносит карточку из DOM, а поздний drop/dragend
     // уже решил драг — заглушку для отсоединённой карточки не вставляем
-    if (dragSourceUrl !== tab.url || !cardEl.isConnected) return;
+    if (dragSourceUrl !== tab.url || dragSourceId !== (tab.id || null) || !cardEl.isConnected) return;
     if (!dragGhostSlot) {
       dragGhostSlot = makeGhostSlot(cardEl);
       cardEl.insertAdjacentElement('afterend', dragGhostSlot);
@@ -3118,6 +3191,7 @@ function endCardDrag(cardEl) {
   lastDragEndAt = Date.now();
   pendingGbarClickAfterDrag = true;
   dragSourceUrl = null;
+  dragSourceId = null;
   dragSourceCardEl = null;
   pdLastTouchCard = null;
   pdLastTouchAnchor = null;
@@ -3226,7 +3300,7 @@ function syncSourceRowKeeper() {
     removeSourceRowKeeper();
     return;
   }
-  const src = allTabs.find(t => t.url === dragSourceUrl && t.spaceId === activeSpaceId);
+  const src = allTabs.find(t => t.id === dragSourceId);
   const srcGid = src ? tabGroupOf(src) : null;
   const g = dragGhostSlot;
   const ghostVisible = !!(g && g.isConnected && g.style.display !== 'none');
@@ -3460,7 +3534,7 @@ function commitCardDropAt(clientX, clientY) {
   if (!dragSourceUrl || dragSourceGroupId) return null;
   const t = document.elementFromPoint(clientX, clientY);
   if (!t || !t.closest) return null;
-  const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
+  const src = allTabs.find(tb => tb.id === dragSourceId);
   if (!src) return null;
   const moveIntoGroup = (gid) => {
     const batch = dragBatchUrls && dragBatchUrls.length > 1 ? dragBatchUrls : null;
@@ -3472,7 +3546,7 @@ function commitCardDropAt(clientX, clientY) {
         anchorUrl: null, side: 'after', groupId: gid });
     } else if (src.groupId !== gid) {
       chrome.runtime.sendMessage({ action: 'place-tab', index: allTabs.indexOf(src),
-        anchorIndex: null, side: 'after', groupId: gid });
+        anchorIndex: null, side: 'after', groupId: gid, id: src.id != null ? src.id : null });
     }
     // Свернутая группа (шапка/слот принимает карточку): разворачиваем
     expandGroupForDrop(gid);
@@ -4244,10 +4318,13 @@ clearSelectionBtn.addEventListener('click', () => {
 
 // «Удалить» — массовое удаление выделенных вкладок: ВСЕ выделенные уходят
 // в корзину (blattam-trash) БЕЗ confirm (возврат — через корзину), одна
-// запись в storage, выбор снимается. Пустой выбор — no-op.
+// запись в storage, выбор снимается. Пустой выбор — no-op. Guard: выбор
+// хранится по url, но в корзину уходит только ВИДИМОЕ — записи активного
+// пространства (spaceId === activeSpaceId); дубли того же url в других
+// пространствах не затрагиваются.
 deleteSelectedBtn.addEventListener('click', () => {
   if (selectedUrls.size === 0) return;
-  sendTabsToTrash(allTabs.filter(t => selectedUrls.has(t.url)));
+  sendTabsToTrash(allTabs.filter(t => selectedUrls.has(t.url) && t.spaceId === activeSpaceId));
 });
 
 // «Сбросить фильтры» — в состоянии «ничего не найдено»
@@ -4531,6 +4608,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     if (changes['blattam-tabs']) {
       const newTabs = changes['blattam-tabs'].newValue || [];
       const oldTabs = changes['blattam-tabs'].oldValue || [];
+      // Страховка для сторонних писателей: id присваиваются в памяти;
+      // storage НЕ пишем — иначе цикл onChanged → запись → onChanged
+      migrateTabIds(newTabs);
       // Группа потеряла последнюю вкладку — автосворачивание: вместо строки
       // «Перетащите вкладку сюда» — свёрнутая шапка с «0 вкладок» (свежесозданная
       // или вручную раскрытая пустая группа остаются раскрытыми — слот = цель дропа)
@@ -4777,6 +4857,7 @@ document.getElementById('import-input').addEventListener('change', (e) => {
         t.spaceId = spaceIdRemap.get(t.spaceId) || fallbackSpaceId;
         if (t.groupId) t.groupId = groupIdRemap.get(t.groupId) || null;
         delete t.folderId; // legacy-поле — больше не хранится
+        if (t.id == null) t.id = genId('t'); // id при импорте
         allTabs.push(t);
       });
 
@@ -4862,6 +4943,7 @@ document.getElementById('import-replace-input').addEventListener('change', (e) =
           nt.spaceId = spaceIdRemap.get(nt.spaceId) || fallbackSpaceId;
           if (nt.groupId) nt.groupId = groupIdRemap.get(nt.groupId) || null;
           delete nt.folderId; // legacy-поле — больше не хранится
+          if (nt.id == null) nt.id = genId('t'); // id при импорте-замене
           return nt;
         });
 
@@ -5177,6 +5259,7 @@ function commitBtRailMove(src) {
 // (+ groupId секции)
 function makeSavedTabFromBrowser(src, section) {
   const tab = {
+    id: genId('t'),
     name: ((src.title || '').trim() || src.url) || t('untitled'),
     url: src.url,
     title: src.title || '',
@@ -5197,7 +5280,10 @@ function saveBtToCenter(src, anchor) {
   const res = slotAnchorResolution(anchor);
   if (res) {
     section = res.section;
-    const a = allTabs.findIndex(t => t.url === res.anchorUrl);
+    // Якорь — идентичность записи (объект), если доступна; иначе URL-поиск
+    // с guard активного пространства.
+    const a = res.anchorTab != null ? allTabs.indexOf(res.anchorTab)
+      : allTabs.findIndex(t => t.url === res.anchorUrl && t.spaceId === activeSpaceId);
     if (a !== -1) at = res.side === 'after' ? a + 1 : a;
   }
   const tabs = allTabs.slice();

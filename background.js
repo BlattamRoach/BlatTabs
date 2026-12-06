@@ -278,7 +278,9 @@ function migrateTabsToLocalStorage() {
 async function loadTabs() {
   await migrateTabsToLocalStorage();
   const data = await chrome.storage.local.get(STORAGE_KEY);
-  return data[STORAGE_KEY] || [];
+  const tabs = data[STORAGE_KEY] || [];
+  if (migrateTabIds(tabs)) await saveTabs(tabs);
+  return tabs;
 }
 
 async function saveTabs(tabs) {
@@ -287,20 +289,26 @@ async function saveTabs(tabs) {
 }
 
 // Отправить вкладки в корзину: как sendTabsToTrash в view.js — полный объект
-// вкладки + deletedAt (мс), дедупликация по url (уже в корзине или виден в
-// батче — пропускаем), ОДНОЙ записью в local оба ключа (лист-сетка и бейдж
-// корзины обновятся через onChanged). Вызывается из deleteSpace/deleteGroup
-// (каскадное удаление уходит в корзину, а не навсегда).
+// вкладки + deletedAt (мс), дедупликация по ключу trashKey (id, иначе
+// url+spaceId; уже в корзине или виден в батче — пропускаем), ОДНОЙ записью в local оба
+// ключа (лист-сетка и бейдж корзины обновятся через onChanged). Вызывается
+// из deleteSpace/deleteGroup (каскадное удаление уходит в корзину, а не
+// навсегда).
+function trashKey(t) {
+  if (t && t.id != null) return 'id:' + t.id;
+  return (t && t.url ? t.url : '') + '\u0000' + (t && t.spaceId ? t.spaceId : '');
+}
 async function removeTabsToTrash(removedTabs, keptTabs) {
   const data = await chrome.storage.local.get(['blattam-trash']);
   const trash = Array.isArray(data['blattam-trash']) ? data['blattam-trash'] : [];
-  const inTrash = new Set(trash.map(x => x && x.url).filter(Boolean));
+  const inTrash = new Set(trash.filter(x => x && x.url).map(trashKey));
   const seen = new Set();
   const now = Date.now();
   for (const t of removedTabs) {
     if (!t || !t.url) continue;
-    if (inTrash.has(t.url) || seen.has(t.url)) continue;
-    seen.add(t.url);
+    const k = trashKey(t);
+    if (inTrash.has(k) || seen.has(k)) continue;
+    seen.add(k);
     const rec = Object.assign({}, t);
     delete rec.deletedAt;
     rec.deletedAt = now;
@@ -329,6 +337,22 @@ async function saveGroups(groups) {
 
 function genId(prefix) {
   return (prefix || 'x') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// Id вкладок: count-based идемпотентная миграция. На уже мигрированных
+// данных — полный no-op (false, НИКАКИХ записей).
+function migrateTabIds(tabs) {
+  if (!Array.isArray(tabs)) return false;
+  const counts = new Map();
+  for (const t of tabs) {
+    if (t && t.id != null) counts.set(t.id, (counts.get(t.id) || 0) + 1);
+  }
+  let changed = false;
+  for (const t of tabs) {
+    if (!t) continue;
+    if (t.id == null || counts.get(t.id) > 1) { t.id = genId('t'); changed = true; }
+  }
+  return changed;
 }
 
 // === Миграция: legacy-папки → пространства (чистая, идемпотентная) ===
@@ -720,6 +744,7 @@ async function saveCurrentTab(name, spaceId) {
   const favIconUrl = (current.favIconUrl || '').trim();
 
   tabs.push({
+    id: genId('t'),
     name: name || untitledName(lang),
     url: current.url,
     title: current.title,
@@ -735,7 +760,7 @@ async function addTab(name, url, spaceId) {
   const sid = spaceId != null ? spaceId : await resolveDefaultSpaceId();
   const tabs = await loadTabs();
   if (tabs.some(t => t.url === url && t.spaceId === sid)) return;
-  tabs.push({ name: name || untitledName(lang), url: url || '', title: '', spaceId: sid, updatedAt: Date.now() });
+  tabs.push({ id: genId('t'), name: name || untitledName(lang), url: url || '', title: '', spaceId: sid, updatedAt: Date.now() });
   await saveTabs(tabs);
 }
 
@@ -802,19 +827,21 @@ async function reorderTab(fromIndex, toIndex, side) {
 // Поставить вкладку в позицию слота DnD: вставить в ПОЛНОМ массиве
 // перед/после якорной вкладки (anchorIndex null — в конец списка) и задать
 // groupId секции слота (null — «Без группы»). spaceId не меняется.
-async function placeTab(tabIndex, anchorIndex, side, groupId) {
+// Источник/якорь резолвятся по id записи (tabId/anchorId — точечно при
+// дублях url в одном пространстве); legacy-путь — индексы в полном массиве.
+async function placeTab(tabIndex, anchorIndex, side, groupId, tabId, anchorId) {
   const tabs = await loadTabs();
-  const from = Number(tabIndex);
-  if (!Number.isInteger(from) || from < 0 || from >= tabs.length) return;
+  const from = tabId != null ? tabs.findIndex(t => t.id === tabId) : Number(tabIndex);
+  if (!Number.isInteger(from) || from < 0 || from >= tabs.length) return; // id не найден → no-op
+  let a0full = null; // индекс якоря в координатах ПОЛНОГО массива
+  if (anchorId != null) a0full = tabs.findIndex(t => t.id === anchorId);
+  else if (anchorIndex !== null && anchorIndex !== undefined) a0full = Number(anchorIndex);
   const [moved] = tabs.splice(from, 1);
   let at = tabs.length; // конец списка
-  if (anchorIndex !== null && anchorIndex !== undefined) {
-    const a0 = Number(anchorIndex);
-    if (Number.isInteger(a0) && a0 >= 0 && a0 <= tabs.length) {
-      let a = a0;
-      if (a > from) a -= 1; // сдвиг индексов после вырезания источника
-      at = side === 'after' ? a + 1 : a;
-    }
+  if (a0full !== null && Number.isInteger(a0full) && a0full >= 0 && a0full <= tabs.length) {
+    let a = a0full;
+    if (a > from) a -= 1; // сдвиг индексов после вырезания источника
+    at = side === 'after' ? a + 1 : a;
   }
   if (groupId !== undefined) moved.groupId = groupId;
   tabs.splice(Math.max(0, Math.min(tabs.length, at)), 0, moved);
@@ -915,7 +942,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       reorderTab(msg.fromIndex, msg.toIndex, msg.side);
       break;
     case 'place-tab':
-      placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId);
+      placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId, msg.id, msg.anchorId);
       break;
     case 'place-tabs':
       placeTabs(msg.urls, msg.anchorUrl, msg.side, msg.groupId);
