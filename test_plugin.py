@@ -9590,6 +9590,127 @@ class TestEmptyGroupAutoCollapse:
 
 
 
+class TestDuplicateUrlSpaceDrag:
+    """Регрессия: один и тот же url сохранён в ДВУХ пространствах (save дедупит
+    по url+space, поэтому дубликаты легальны). Драг карточки должен резолвить
+    исходную запись по АКТИВНОМУ пространству (url + spaceId), а не по url
+    alone — иначе find() возвращает близнеца из другого пространства (первый
+    в массиве) и двигает не ту запись. Старый код: драг B двигал A (первого
+    в массиве); фикс: двигается B, A байт-в-байт нетронут."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    URL = "https://dup.com"
+    SPACES = [{"id": "sa", "name": "Space A"}, {"id": "sb", "name": "Space B"}]
+
+    def _tabs(self):
+        return read_storage_raw(self.page, "blattam-tabs")
+
+    def _record(self, name):
+        return next(t for t in self._tabs() if t["name"] == name)
+
+    def _start_drag(self, idx=0):
+        self.page.evaluate("""(idx) => {
+          const card = document.querySelectorAll('#tabs-list .tab-card')[idx];
+          const dt = new DataTransfer();
+          window.__dt = dt;
+          card.dispatchEvent(new DragEvent('dragstart', {dataTransfer: dt, bubbles: true}));
+        }""", idx)
+        self.page.wait_for_timeout(50)  # таймаут создания заглушки
+
+    def _hover(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(
+            new DragEvent('dragover', {dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y}));
+        }""", [x, y])
+
+    def _drop(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(
+            new DragEvent('drop', {dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y}));
+        }""", [x, y])
+
+    def _end_drag(self):
+        self.page.evaluate("""(() => {
+          const card = document.querySelector('.tab-card');
+          if (card) card.dispatchEvent(new DragEvent('dragend', {bubbles: true}));
+        })()""")
+
+    def _card_rect(self, idx):
+        return self.page.evaluate("""(idx) => {
+          const r = document.querySelectorAll('#tabs-list .tab-card')[idx].getBoundingClientRect();
+          return {left: r.left, top: r.top, width: r.width, height: r.height};
+        }""", idx)
+
+    def _seed(self, last_space):
+        # A в sa (в группе ga), B с ТЕМ ЖЕ url в sb (без группы), C — сосед в sb
+        load_view(self.page, spaces=self.SPACES, last_space=last_space,
+                  groups=[{"id": "ga", "name": "GA", "spaceId": "sa", "collapsed": False},
+                          {"id": "gb", "name": "GB", "spaceId": "sb", "collapsed": False}],
+                  tabs=[
+                      {"name": "A", "url": self.URL, "spaceId": "sa", "groupId": "ga"},
+                      {"name": "B", "url": self.URL, "spaceId": "sb"},
+                      {"name": "C", "url": "https://c.com", "spaceId": "sb"},
+                      {"name": "D", "url": "https://d.com", "spaceId": "sa"},
+                  ])
+
+    def test_drag_dup_card_moves_own_record_not_twin(self):
+        # Сценарий 1: активное — sb; драг карточки B в слот C.
+        # Фикс: B встаёт после C; A (близнец в sa) байт-в-байт нетронут.
+        # Старый код: find(url) возвращал A — двигался бы A, B остался бы.
+        self._seed("sb")
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        self._start_drag(0)  # B — первая видимая карточка sb
+        r = self._card_rect(1)  # C
+        self._hover(r["left"] + r["width"] * 0.75, r["top"] + r["height"] * 0.5)
+        self._drop(r["left"] + r["width"] * 0.75, r["top"] + r["height"] * 0.5)
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        names = [t["name"] for t in self._tabs()]
+        assert names == ["A", "C", "B", "D"], names  # B переехал ПОСЛЕ C
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before  # A нетронут
+        assert self._record("B")["spaceId"] == "sb"
+
+    def test_drag_dup_card_to_group_header_moves_own_record(self):
+        # Сценарий 2: активное — sb; драг карточки B на шапку группы gb.
+        # Фикс: groupId меняется только у B; A нетронут.
+        # Старый код: src=A (ga != gb) — place-tab уводил бы A в gb.
+        self._seed("sb")
+        a_before = json.dumps(self._record("A"), sort_keys=True)
+        c_before = json.dumps(self._record("C"), sort_keys=True)
+        self._start_drag(0)  # B
+        self.page.evaluate("""(() => {
+          const card = document.querySelectorAll('#tabs-list .tab-card')[0];
+          const bar = document.querySelector('.gbar[data-group-id="gb"]');
+          const dt = window.__dt;
+          const r = bar.getBoundingClientRect();
+          bar.dispatchEvent(new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+          bar.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+          card.dispatchEvent(new DragEvent('dragend', {bubbles: true}));
+        })()""")
+        self.page.wait_for_timeout(30)
+        assert self._record("B")["groupId"] == "gb"  # ушёл в группу gb
+        assert json.dumps(self._record("A"), sort_keys=True) == a_before  # A нетронут
+        assert json.dumps(self._record("C"), sort_keys=True) == c_before  # C нетронут
+
+    def test_drag_in_other_space_moves_independently(self):
+        # Сценарий 3: активное — sa; драг карточки A в слот D.
+        # A двигается независимо; B (близнец в sb) байт-в-байт нетронут.
+        self._seed("sa")
+        b_before = json.dumps(self._record("B"), sort_keys=True)
+        self._start_drag(0)  # A
+        r = self._card_rect(1)  # D
+        self._hover(r["left"] + r["width"] * 0.75, r["top"] + r["height"] * 0.5)
+        self._drop(r["left"] + r["width"] * 0.75, r["top"] + r["height"] * 0.5)
+        self._end_drag()
+        self.page.wait_for_timeout(30)
+        names = [t["name"] for t in self._tabs()]
+        assert names == ["B", "C", "D", "A"], names  # A встал после D
+        assert json.dumps(self._record("B"), sort_keys=True) == b_before  # B нетронут
+
+
 # ==========================================
 #  ЗАПУСК
 # ==========================================
