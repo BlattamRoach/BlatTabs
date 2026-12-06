@@ -1433,7 +1433,7 @@ function appendGroupBar(g, memberCount) {
     // (anchorIndex null); карточка своей группы — no-op. Выделенный батч —
     // целиком (place-tabs), если хотя бы одна его вкладка не в этой группе.
     if (dragSourceUrl && !groupVisibleCardCount(g.id)) {
-      const src = allTabs.find(t => t.url === dragSourceUrl);
+      const src = allTabs.find(t => t.url === dragSourceUrl && t.spaceId === activeSpaceId);
       if (!src) return;
       // Свернутая группа: вкладка в неё ушла — разворачиваем (вкладка видна)
       expandGroupForDrop(g.id);
@@ -2997,7 +2997,7 @@ document.addEventListener('drop', (e) => {
     removeGhostSlot();
     return;
   }
-  const src = allTabs.find(tb => tb.url === dragSourceUrl);
+  const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
   if (!src) return;
   e.preventDefault();
   placeCardToSlot(src, cursorCardAnchor(e.clientX, e.clientY));
@@ -3037,7 +3037,7 @@ if (railRight) {
   });
   railRight.addEventListener('drop', (e) => {
     if (!dragSourceUrl || dragSourceGroupId || !e.dataTransfer) return;
-    const src = allTabs.find(tb => tb.url === dragSourceUrl);
+    const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
     if (!src) return;
     e.preventDefault();
     railRight.classList.remove('rail-drag-over'); // коммит — тёплый тон снят
@@ -3226,7 +3226,7 @@ function syncSourceRowKeeper() {
     removeSourceRowKeeper();
     return;
   }
-  const src = allTabs.find(t => t.url === dragSourceUrl);
+  const src = allTabs.find(t => t.url === dragSourceUrl && t.spaceId === activeSpaceId);
   const srcGid = src ? tabGroupOf(src) : null;
   const g = dragGhostSlot;
   const ghostVisible = !!(g && g.isConnected && g.style.display !== 'none');
@@ -3460,7 +3460,7 @@ function commitCardDropAt(clientX, clientY) {
   if (!dragSourceUrl || dragSourceGroupId) return null;
   const t = document.elementFromPoint(clientX, clientY);
   if (!t || !t.closest) return null;
-  const src = allTabs.find(tb => tb.url === dragSourceUrl);
+  const src = allTabs.find(tb => tb.url === dragSourceUrl && tb.spaceId === activeSpaceId);
   if (!src) return null;
   const moveIntoGroup = (gid) => {
     const batch = dragBatchUrls && dragBatchUrls.length > 1 ? dragBatchUrls : null;
