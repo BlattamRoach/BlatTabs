@@ -143,6 +143,66 @@ async function deviceFlowPollOnce(state) {
     return { connected: false, pending: true, network: true };
   }
 }
+
+// Единый шаг поллинга для ОБОИХ источников — таймера страницы (сообщение
+// 'device-flow-poll') и фонового аларма (вопрос Astra 6.3,
+// Входящие/BlatTabs-GitHub-review): до первого slow_down оба могли вызвать
+// deviceFlowPollOnce ОДНОВРЕМЕННО — два параллельных запроса давили на
+// rate-limit сами. Защита:
+// (1) in-flight guard — пока шаг выполняется, повторный вызов получает
+//     pending БЕЗ fetch (переменная живёт пока жив SW: смерть SW убивает
+//     и сам fetch, состояние в storage не портится);
+// (2) state.next_poll_at — единая метка «следующий разрешённый опрос»:
+//     после каждого не терминального шага БЕЗ паузы ставится от времени
+//     ЗАПРОСА + интервал и проверяется обоими путями до fetch. При
+//     slow_down метка не ставится: slow_down_until уже держит паузу
+//     (>= интервала), и после её истечения опрос разрешён.
+let devicePollInFlight = null;
+async function deviceFlowPollStep() {
+  if (devicePollInFlight) {
+    return { connected: false, pending: true, in_flight: true };
+  }
+  devicePollInFlight = (async () => {
+    try {
+      const r = await chrome.storage.local.get(DEVICE_FLOW_KEY);
+      const state = r[DEVICE_FLOW_KEY];
+      if (!state) {
+        chrome.alarms.clear(DEVICE_ALARM);
+        return { connected: false, inactive: true };
+      }
+      if (Date.now() > state.expires_at) {
+        await chrome.storage.local.remove(DEVICE_FLOW_KEY);
+        chrome.alarms.clear(DEVICE_ALARM);
+        return { connected: false, inactive: true };
+      }
+      if (state.slow_down_until && Date.now() < state.slow_down_until) {
+        // Пауза GitHub — fetch не делаем (не давим на лимит); interval —
+        // сохранённый (увеличенный при slow_down): страница, возобновившаяся
+        // во время паузы, возьмёт его, а не прежний интервал
+        return { connected: false, pending: true, slow_down: true,
+                 wait_ms: state.slow_down_until - Date.now(),
+                 interval: state.interval };
+      }
+      if (state.next_poll_at && Date.now() < state.next_poll_at) {
+        // Раньше минимального интервала — не фетчим (единая проверка для
+        // обоих таймеров). Ответ странице БЕЗ slow_down-семантики: её
+        // интервал не трогаем, страница продолжит свой цикл.
+        return { connected: false, pending: true,
+                 wait_ms: state.next_poll_at - Date.now() };
+      }
+      const pollStart = Date.now();
+      const res = await deviceFlowPollOnce(state);
+      if (!res.connected && !res.inactive && !res.slow_down) {
+        state.next_poll_at = pollStart + Math.max(1, state.interval || 5) * 1000;
+        await chrome.storage.local.set({ [DEVICE_FLOW_KEY]: state });
+      }
+      return res;
+    } finally {
+      devicePollInFlight = null;
+    }
+  })();
+  return devicePollInFlight;
+}
 async function deviceFlowStart() {
   // REUSE: активный неистёкший код переиспользуем — каждый новый код
   // давит на rate-limit (slow_down) сильнее
@@ -192,16 +252,10 @@ async function deviceFlowStart() {
 // С2.11: тот же слушатель будит SW и на SYNC_ALARM — отложенный (дебаунс) push.
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === DEVICE_ALARM) {
-    chrome.storage.local.get(DEVICE_FLOW_KEY).then((r) => {
-      const state = r[DEVICE_FLOW_KEY];
-      if (!state || Date.now() > state.expires_at) {
-        chrome.storage.local.remove(DEVICE_FLOW_KEY);
-        chrome.alarms.clear(DEVICE_ALARM);
-        return;
-      }
-      if (state.slow_down_until && Date.now() < state.slow_down_until) return;
-      deviceFlowPollOnce(state);
-    });
+    // Тот же единый шаг, что и у страницы (deviceFlowPollStep): аларм не
+    // дублирует параллельный запрос страницы и не уходит раньше
+    // минимального интервала (next_poll_at); истечение кода чистит state.
+    deviceFlowPollStep();
     return;
   }
   if (alarm.name === SYNC_ALARM) {
@@ -1025,24 +1079,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return p;
     }
     case 'device-flow-poll': {
+      // Единый шаг с алармом (deviceFlowPollStep): in-flight guard +
+      // next_poll_at — параллельные вызовы не удваивают запрос и не уходят
+      // раньше минимального интервала (вопрос Astra 6.3,
+      // Входящие/BlatTabs-GitHub-review)
       const p = (async () => {
-        const r = await chrome.storage.local.get(DEVICE_FLOW_KEY);
-        const state = r[DEVICE_FLOW_KEY];
-        if (!state) return { ok: true, connected: false, inactive: true };
-        if (Date.now() > state.expires_at) {
-          await chrome.storage.local.remove(DEVICE_FLOW_KEY);
-          chrome.alarms.clear(DEVICE_ALARM);
-          return { ok: true, connected: false, inactive: true };
-        }
-        if (state.slow_down_until && Date.now() < state.slow_down_until) {
-          // Пауза GitHub — fetch не делаем (не давим на лимит); interval —
-          // сохранённый (увеличенный при slow_down): страница, возобновившаяся
-          // во время паузы, возьмёт его, а не прежний интервал
-          return { ok: true, connected: false, pending: true, slow_down: true,
-                   wait_ms: state.slow_down_until - Date.now(),
-                   interval: state.interval };
-        }
-        const res = await deviceFlowPollOnce(state);
+        const res = await deviceFlowPollStep();
         return { ok: true, ...res };
       })();
       return p;

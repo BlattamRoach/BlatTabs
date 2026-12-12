@@ -22882,6 +22882,96 @@ class TestGithubAuthDiagnostics:
         assert m3 == {"tokenSaved": True, "flowActive": False,
                       "slowDownNow": False, "loginCached": False}, m3
 
+    def _install_delayed_token_mock(self, delay_ms, token_responses):
+        """Как _install_queue_fetch_mock, но ответ на access_token задержан —
+        in-flight окно для параллельных вызовов единого шага поллинга."""
+        self.page.evaluate("""([delayMs, tokenResps]) => {
+          window.__fetchCalls = [];
+          window.__deviceCodeRes = { device_code: 'DC-1', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', verification_uri_complete: 'https://github.com/login/device#ABCD-1234', interval: 5, expires_in: 900 };
+          window.__tokenResps = tokenResps;
+          window.__tokenIdx = 0;
+          window.fetch = async function (url, opts) {
+            window.__fetchCalls.push(String(url));
+            if (String(url).indexOf('/login/device/code') !== -1) {
+              return { json: async () => window.__deviceCodeRes, ok: true, status: 200 };
+            }
+            if (String(url).indexOf('/login/oauth/access_token') !== -1) {
+              const r = window.__tokenResps[Math.min(window.__tokenIdx, window.__tokenResps.length - 1)];
+              window.__tokenIdx += 1;
+              await new Promise(res => setTimeout(res, delayMs));
+              return { json: async () => r.body, ok: r.ok, status: r.status };
+            }
+            return { json: async () => ({ ok: false }), ok: false, status: 500 };
+          };
+        }""", [delay_ms, token_responses])
+
+    def test_parallel_pollers_single_request(self):
+        # Сценарий из вопроса Astra 6.3 (Входящие/BlatTabs-GitHub-review):
+        # таймер страницы и chrome.alarms ОДНОВРЕМЕННО вызывают поллинг ДО
+        # первого slow_down — должен уйти ОДИН запрос; после ответа повторный
+        # вызов раньше минимального интервала блокируется меткой next_poll_at;
+        # после истечения интервала поллинг возобновлён.
+        self._bg()
+        self._install_delayed_token_mock(
+            300,
+            [{"body": {"error": "authorization_pending"}, "ok": True, "status": 200}],
+        )
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")           # интервал 5
+        # Поллинг страницы НЕ ждём (fetch задержан 300 мс) — в этом окне
+        # будим аларм: единый шаг должен пропустить его без fetch.
+        self.page.evaluate("""() => {
+          window.__pollP = window._onMessageHandler(
+            { action: 'device-flow-poll' }, null, function () {});
+        }""")
+        self.page.evaluate(
+            "chrome.alarms.onAlarm._listeners[0]({name: 'blattam-device-poll'})")
+        self.page.wait_for_timeout(100)
+        assert self._token_calls() == 1, \
+            "параллельный вызов в окне in-flight — без второго fetch"
+        res = json.loads(self.page.evaluate(
+            "window.__pollP.then(r => JSON.stringify(r))"))
+        assert res.get("pending") is True, res
+        # После ответа: аларм раньше минимального интервала (5 с) — блокируется.
+        self.page.evaluate(
+            "chrome.alarms.onAlarm._listeners[0]({name: 'blattam-device-poll'})")
+        self.page.wait_for_timeout(200)
+        assert self._token_calls() == 1, "раньше next_poll_at — без fetch"
+        # Интервал истёк — аларм поллит снова.
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['github-device-flow'].next_poll_at = Date.now() - 1000;
+        }""")
+        self.page.evaluate(
+            "chrome.alarms.onAlarm._listeners[0]({name: 'blattam-device-poll'})")
+        self.page.wait_for_timeout(500)
+        assert self._token_calls() == 2, "после интервала поллинг возобновлён"
+
+    def test_in_flight_caller_gets_pending(self):
+        # Параллельные вызовы единого шага: второй получает pending БЕЗ fetch
+        # (in-flight guard) — дубль-обработки slow_down на странице не будет.
+        self._bg()
+        self._install_delayed_token_mock(
+            300,
+            [{"body": {"error": "authorization_pending"}, "ok": True, "status": 200}],
+        )
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")
+        self.page.evaluate("""() => {
+          window.__p1 = window._onMessageHandler(
+            { action: 'device-flow-poll' }, null, function () {});
+          window.__p2 = window._onMessageHandler(
+            { action: 'device-flow-poll' }, null, function () {});
+        }""")
+        self.page.wait_for_timeout(100)
+        r2 = json.loads(self.page.evaluate(
+            "window.__p2.then(r => JSON.stringify(r))"))
+        assert r2 == {"ok": True, "connected": False, "pending": True,
+                      "in_flight": True}, r2
+        r1 = json.loads(self.page.evaluate(
+            "window.__p1.then(r => JSON.stringify(r))"))
+        assert r1.get("pending") is True and "in_flight" not in r1, r1
+        assert self._token_calls() == 1, self._token_calls()
+
     # --- page-сторона ---------------------------------------------------------
 
     def test_page_resumes_at_increased_interval(self):
