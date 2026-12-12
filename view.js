@@ -5948,10 +5948,14 @@ loadLang().then(function () {
         if (!res) return;
         if (res.connected) { stopDevicePolling(); return; }
         if (res.slow_down) {
-          // GitHub просит паузу — ждём указанный интервал, потом возобновляем
+          // GitHub просит паузу — ждём указанный интервал, потом возобновляем.
+          // Возобновление — с УВЕЛИЧЕННЫМ интервалом (res.interval: background
+          // персистит новый interval от GitHub); с прежним снова словим
+          // slow_down (анализ Входящие/BlatTabs-GitHub.md).
           setAccountSub(t('account_slow_down'));
           stopDevicePolling();
-          setTimeout(function () { startDevicePolling(intervalS, expiresAt); },
+          const nextInterval = res.interval || intervalS;
+          setTimeout(function () { startDevicePolling(nextInterval, expiresAt); },
                      res.wait_ms || 30000);
           return;
         }

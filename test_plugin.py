@@ -22656,6 +22656,270 @@ class TestDeviceFlowBackground:
         assert codes == 1, codes
 
 
+class TestGithubAuthDiagnostics:
+    """Диагностика GitHub-входа (анализ Входящие/BlatTabs-GitHub.md моделью Astra 6.3),
+    переведённая в проверки харнесса:
+    (1) slow_down — ответ GitHub содержит НОВЫЙ interval, его обязательно
+        использовать (без поля — текущий +5): background персистит его в state
+        и возвращает странице; таймер страницы возобновляется с увеличенным
+        значением, а не с прежнего; REUSE (device-flow-start на активный код)
+        возвращает увеличенное;
+    (2) финальные ошибки (access_denied / expired_token / incorrect_device_code /
+        device_flow_disabled / unsupported_grant_type / incorrect_client_credentials)
+        всплывают независимо от HTTP-статуса — non-2xx с телом ошибки не
+        «временная сетевая проблема»; ответ без распознаваемой ошибки
+        (429 rate limit) остаётся временным;
+    (3) таймер страницы и таймер-аларм делят персистентную паузу
+        (slow_down_until): аларм во время паузы не фетчит, после паузы —
+        возобновляет поллинг;
+    (4) четыре диагностических значения из Console-проверки заметки
+        (tokenSaved / flowActive / slowDownNow / loginCached) отражают
+        стадии потока."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    # --- background-сторона -------------------------------------------------
+
+    def _bg(self):
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME)
+
+    def _install_queue_fetch_mock(self, token_responses):
+        """token_responses — список {body, ok, status} для POST access_token
+        (по порядку; последний повторяется). /login/device/code — всегда 200,
+        interval 5."""
+        self.page.evaluate("""(tokenResps) => {
+          window.__fetchCalls = [];
+          window.__deviceCodeRes = { device_code: 'DC-1', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', verification_uri_complete: 'https://github.com/login/device#ABCD-1234', interval: 5, expires_in: 900 };
+          window.__tokenResps = tokenResps;
+          window.__tokenIdx = 0;
+          window.fetch = async function (url, opts) {
+            window.__fetchCalls.push(String(url));
+            if (String(url).indexOf('/login/device/code') !== -1) {
+              return { json: async () => window.__deviceCodeRes, ok: true, status: 200 };
+            }
+            if (String(url).indexOf('/login/oauth/access_token') !== -1) {
+              const r = window.__tokenResps[Math.min(window.__tokenIdx, window.__tokenResps.length - 1)];
+              window.__tokenIdx += 1;
+              return { json: async () => r.body, ok: r.ok, status: r.status };
+            }
+            return { json: async () => ({ ok: false }), ok: false, status: 500 };
+          };
+        }""", token_responses)
+
+    def _load_bg(self):
+        self.page.evaluate(load_file("background.js") + "; 'loaded'")
+        self.page.evaluate("""() => {
+          const orig = chrome.runtime.getManifest.bind(chrome.runtime);
+          chrome.runtime.getManifest = function () {
+            return Object.assign({}, orig(), { oauth2: { client_id: 'mock-client' } });
+          };
+        }""")
+
+    def _token_calls(self):
+        return self.page.evaluate(
+            "window.__fetchCalls.filter(u => u.indexOf('/login/oauth/access_token') !== -1).length")
+
+    def _diag(self):
+        """Console-проверка из заметки (Входящие/BlatTabs-GitHub.md, «Как
+        проверить»): четыре значения — без токенов и кодов."""
+        return json.loads(self.page.evaluate("""(() => chrome.storage.local.get(
+          ['github-token', 'github-device-flow', 'blattam-github-login']).then(data => {
+          const flow = data['github-device-flow'];
+          return JSON.stringify({
+            tokenSaved: Boolean(data['github-token']),
+            flowActive: Boolean(flow && flow.expires_at > Date.now()),
+            slowDownNow: Boolean(flow && flow.slow_down_until > Date.now()),
+            loginCached: Boolean(data['blattam-github-login'])
+          });
+        }))()"""))
+
+    def test_slow_down_uses_github_interval(self):
+        # Заметка: «после паузы страница возвращается к прежнему интервалу,
+        # хотя GitHub требует увеличить его» — интервал из ответа принимается.
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "slow_down", "interval": 12}, "ok": True, "status": 200},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")          # начальный интервал 5
+        res = call_msg(self.page, "device-flow-poll")
+        assert res.get("slow_down") is True, res
+        assert res.get("interval") == 12, res             # новый интервал — странице
+        assert res.get("wait_ms") == 30000, res           # пауза — прежний пол (≥30 с)
+        state = read_local(self.page, "github-device-flow")
+        assert state is not None and state.get("interval") == 12, state
+
+    def test_slow_down_without_interval_adds_five(self):
+        # Доки GitHub: slow_down добавляет 5 секунд к минимальному интервалу;
+        # если в ответе нет interval — текущий + 5.
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "slow_down"}, "ok": True, "status": 200},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")          # интервал 5
+        res = call_msg(self.page, "device-flow-poll")
+        assert res.get("interval") == 10, res             # 5 + 5
+        state = read_local(self.page, "github-device-flow")
+        assert state is not None and state.get("interval") == 10, state
+
+    def test_reuse_returns_increased_interval(self):
+        # REUSE активного кода (второй device-flow-start) возвращает увеличенный
+        # интервал — новая страница не должна возвращаться к прежнему.
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "slow_down", "interval": 17}, "ok": True, "status": 200},
+        ])
+        self._load_bg()
+        r1 = call_msg(self.page, "device-flow-start")
+        assert r1.get("interval") == 5, r1
+        call_msg(self.page, "device-flow-poll")           # slow_down → interval 17
+        r2 = call_msg(self.page, "device-flow-start")     # REUSE кода
+        assert r2.get("user_code") == r1.get("user_code"), (r1, r2)
+        assert r2.get("interval") == 17, r2
+        codes = self.page.evaluate(
+            "window.__fetchCalls.filter(u => u.indexOf('/login/device/code') !== -1).length")
+        assert codes == 1, codes
+
+    def test_final_error_on_http_400_surfaces(self):
+        # Заметка: «обработчик трактует любой non-2xx как временную сетевую
+        # проблему — пользователь видит ожидание вместо причины сбоя».
+        # access_denied с 400 — финальная ошибка: причина в github-auth-error,
+        # поток завершён (аларм снят, состояние удалено).
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "access_denied",
+                      "error_description": "The user denied the request"},
+             "ok": False, "status": 400},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")
+        res = call_msg(self.page, "device-flow-poll")
+        assert res.get("inactive") is True, res
+        assert res.get("error") == "The user denied the request", res
+        assert read_local(self.page, "github-auth-error") == "The user denied the request"
+        assert read_local(self.page, "github-device-flow") is None
+        cleared = json.loads(self.page.evaluate("JSON.stringify(chrome.alarms.cleared)"))
+        assert "blattam-device-poll" in cleared, cleared
+
+    def test_expired_token_on_http_4xx_surfaces(self):
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "expired_token"}, "ok": False, "status": 400},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")
+        res = call_msg(self.page, "device-flow-poll")
+        assert res.get("inactive") is True, res
+        assert res.get("error") == "expired_token", res
+        assert read_local(self.page, "github-device-flow") is None
+
+    def test_4xx_without_error_field_stays_pending(self):
+        # Обратная сторона фикса: non-2xx без распознаваемой ошибки (429 rate
+        # limit, HTML прокси) остаётся ВРЕМЕННЫМ — дизайн прежний
+        # (429 = pending, не финальная ошибка).
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"message": "rate limited"}, "ok": False, "status": 429},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")
+        res = call_msg(self.page, "device-flow-poll")
+        assert res == {"ok": True, "connected": False, "pending": True, "network": True}, res
+        assert read_local(self.page, "github-auth-error") is None
+
+    def test_alarm_shares_slow_down_pause(self):
+        # Заметка: «таймер страницы и фоновый таймер могут запросить токен
+        # почти одновременно» — пауза персистится (slow_down_until), и оба
+        # таймера её соблюдают: аларм во время паузы не фетчит, после паузы —
+        # возобновляет поллинг.
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "slow_down", "interval": 525}, "ok": True, "status": 200},
+        ])
+        self._load_bg()
+        call_msg(self.page, "device-flow-start")
+        res = call_msg(self.page, "device-flow-poll")     # slow_down → пауза 525 с
+        assert res.get("slow_down") is True, res
+        before = self._token_calls()
+        self.page.evaluate("chrome.alarms.onAlarm._listeners[0]({name: 'blattam-device-poll'})")
+        self.page.wait_for_timeout(200)
+        assert self._token_calls() == before, "аларм во время паузы — без fetch"
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['github-device-flow'].slow_down_until = Date.now() - 1000;
+        }""")
+        self.page.evaluate("chrome.alarms.onAlarm._listeners[0]({name: 'blattam-device-poll'})")
+        self.page.wait_for_timeout(200)
+        assert self._token_calls() == before + 1, "после паузы аларм возобновляет поллинг"
+
+    def test_diagnostics_matrix_stages(self):
+        # Четыре значения из заметки на каждой стадии потока («Как проверить»
+        # → Console): tokenSaved / flowActive / slowDownNow / loginCached.
+        self._bg()
+        self._install_queue_fetch_mock([
+            {"body": {"error": "slow_down", "interval": 10}, "ok": True, "status": 200},
+            {"body": {"access_token": "***"}, "ok": True, "status": 200},
+        ])
+        self._load_bg()
+        m0 = self._diag()
+        assert m0 == {"tokenSaved": False, "flowActive": False,
+                      "slowDownNow": False, "loginCached": False}, m0
+        call_msg(self.page, "device-flow-start")
+        m1 = self._diag()
+        assert m1["flowActive"] is True and m1["tokenSaved"] is False, m1
+        call_msg(self.page, "device-flow-poll")           # slow_down → пауза
+        m2 = self._diag()
+        assert m2["slowDownNow"] is True and m2["flowActive"] is True, m2
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['github-device-flow'].slow_down_until = Date.now() - 1000;
+        }""")
+        res = call_msg(self.page, "device-flow-poll")     # пауза снята → успех
+        assert res.get("connected") is True, res
+        m3 = self._diag()
+        assert m3 == {"tokenSaved": True, "flowActive": False,
+                      "slowDownNow": False, "loginCached": False}, m3
+
+    # --- page-сторона ---------------------------------------------------------
+
+    def test_page_resumes_at_increased_interval(self):
+        # Таймер страницы после slow_down должен возобновиться с УВЕЛИЧЕННЫМ
+        # интервалом (res.interval из background), а не с прежнего. В view.js
+        # единственный setInterval — device-поллер: обёртка пишет каденс:
+        # первый 1000 мс (interval 1), возобновление после паузы — 3000 мс
+        # (interval 3 из ответа).
+        load_view(self.page)
+        self.page.wait_for_timeout(150)
+        TestAccountDeviceCode._install_flow_mocks(self)
+        self.page.evaluate("""() => {
+          window.__deviceRes.interval = 1;
+          window.__intervals = [];
+          const origSI = window.setInterval.bind(window);
+          window.setInterval = function (fn, ms) {
+            window.__intervals.push(ms);
+            return origSI(fn, ms);
+          };
+          window.__pollCalls = 0;
+          window.__pollResponder = (m) => {
+            window.__pollCalls += 1;
+            if (window.__pollCalls === 1) {
+              return { ok: true, connected: false, pending: true,
+                       slow_down: true, wait_ms: 600, interval: 3 };
+            }
+            return { ok: true, connected: false, pending: true };
+          };
+        }""")
+        self.page.click("#account-slot")
+        self.page.wait_for_timeout(100)
+        self.page.click("#github-connect-btn")
+        self.page.wait_for_timeout(2000)
+        intervals = self.page.evaluate("window.__intervals")
+        assert 1000 in intervals, intervals               # первый каденс (interval 1)
+        assert 3000 in intervals, intervals               # возобновление — увеличенный (interval 3)
+
+
 # ==========================================
 #  OAUTH CALLBACK: oauth-callback.html/js (С1.2)
 # ==========================================

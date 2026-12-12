@@ -59,7 +59,7 @@ async function exchangeGitHubCode(code, redirectUri) {
 // 1) POST github.com/login/device/code → {device_code, user_code, verification_uri, verification_uri_complete}
 // 2) пользователь вводит user_code на github.com/login/device (открываем вкладкой)
 // 3) поллинг POST access_token (grant_type=device_code): authorization_pending →
-//    ждём; slow_down → +5с; success → токен в storage (view обновится по onChanged)
+//    ждём; slow_down → новый interval из ответа (иначе +5с); success → токен в storage (view обновится по onChanged)
 // Поллинг MESSAGE-DRIVEN + ALARMS, а не рекурсивный setTimeout:
 // MV3 service worker умирает через ~30 с простоя, и pending setTimeout
 // гибнет вместе с ним (ввести код пользователю нужно 30–90 с).
@@ -82,6 +82,19 @@ async function deviceFlowPollOnce(state) {
       })
     });
     const result = await resp.json();
+    // Распознаваемая ФИНАЛЬНАЯ ошибка — вне зависимости от HTTP-статуса: GitHub
+    // может ответить 4xx с телом. Ждать «временной сетевой проблемы» — значит
+    // прятать причину сбоя: пользователь смотрел бы «ожидание» вместо причины,
+    // пока код не истечёт (анализ Входящие/BlatTabs-GitHub.md). Ответ без
+    // распознаваемой ошибки (429 rate limit, HTML прокси) остаётся временным.
+    if (result && ['access_denied', 'expired_token', 'incorrect_device_code',
+                   'device_flow_disabled', 'unsupported_grant_type',
+                   'incorrect_client_credentials'].indexOf(result.error) !== -1) {
+      await chrome.storage.local.set({ 'github-auth-error': result.error_description || result.error || 'device flow failed' });
+      await chrome.storage.local.remove(DEVICE_FLOW_KEY);
+      chrome.alarms.clear(DEVICE_ALARM);
+      return { connected: false, inactive: true, error: result.error_description || result.error || 'device flow failed' };
+    }
     if (!resp.ok || (result.access_token === undefined && !result.error)) {
       // Нестандартный ответ (например 429 rate limit) — НЕ финальная ошибка:
       // повторим на следующем шаге
@@ -104,11 +117,21 @@ async function deviceFlowPollOnce(state) {
       return { connected: false, pending: true };
     }
     if (result.error === 'slow_down') {
-      // GitHub просит паузу (interval в секундах) — персистим и ждём
-      const waitMs = Math.max(30, result.interval || 5) * 1000;
+      // GitHub: ответ содержит НОВЫЙ interval — его обязательно использовать
+      // (доки: slow_down добавляет 5 секунд к минимальному интервалу, а ответ
+      // приходит с новым interval). Персистим в state: страница возобновится
+      // с увеличенным значением, REUSE в deviceFlowStart вернёт его же. Без
+      // этого страница возвращалась к прежнему интервалу и снова давила на
+      // rate-limit (анализ Входящие/BlatTabs-GitHub.md).
+      const newInterval = (typeof result.interval === 'number' && result.interval > 0)
+        ? result.interval
+        : (state.interval || 5) + 5;
+      state.interval = newInterval;
+      const waitMs = Math.max(30, newInterval) * 1000;
       state.slow_down_until = Date.now() + waitMs;
       await chrome.storage.local.set({ [DEVICE_FLOW_KEY]: state });
-      return { connected: false, pending: true, slow_down: true, wait_ms: waitMs };
+      return { connected: false, pending: true, slow_down: true,
+               wait_ms: waitMs, interval: newInterval };
     }
     // expired_token / access_denied / прочее — финальная ошибка
     await chrome.storage.local.set({ 'github-auth-error': result.error_description || result.error || 'device flow failed' });
@@ -1012,9 +1035,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return { ok: true, connected: false, inactive: true };
         }
         if (state.slow_down_until && Date.now() < state.slow_down_until) {
-          // Пауза GitHub — fetch не делаем (не давим на лимит)
+          // Пауза GitHub — fetch не делаем (не давим на лимит); interval —
+          // сохранённый (увеличенный при slow_down): страница, возобновившаяся
+          // во время паузы, возьмёт его, а не прежний интервал
           return { ok: true, connected: false, pending: true, slow_down: true,
-                   wait_ms: state.slow_down_until - Date.now() };
+                   wait_ms: state.slow_down_until - Date.now(),
+                   interval: state.interval };
         }
         const res = await deviceFlowPollOnce(state);
         return { ok: true, ...res };
