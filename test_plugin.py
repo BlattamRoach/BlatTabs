@@ -18052,6 +18052,49 @@ class TestTerritoryOscillation:
             assert d["prevName"] == prev and d["nextName"] == nxt, (i, d)
         self._cancel_mouse()
 
+    # 4. USER REPORT 14.12.2026: oscillation between an adjacent pair «dies»
+    #    — the ghost stops swapping. Mechanism: the calm walk to col3 touches
+    #    C3 -> the ghost lands after C3 and C3 slides to col2 (state A); the
+    #    cursor RESTS at col3 — now the ghost's cell (the walk's last steps
+    #    are sticky events; the sticky path never touches the freeze). A fast
+    #    return leg (ONE jump) lands inside C3's rect (col2) skipping the
+    #    approach zone. Baseline: the touch rule HITs the STALE frozen
+    #    {C3,'after'} (pdLastTouchCard survived the reflow + the sticky rest)
+    #    -> the ghost stays after C3 — the swap-back never happens. Visit
+    #    continuity: the sticky rest ended the visit (the PREVIOUS event did
+    #    not resolve to C3) -> the touch rule misses -> fresh side from the
+    #    ghost's DOM position (after C3 -> 'before') -> the ghost crosses
+    #    before C3 (the swap-back).
+    def test_oscillation_stale_freeze_kills_swap_back(self):
+        self._load()
+        self._grab("C2")
+        self._settle()
+        cc = self._col_centers()
+        x3, y = cc["x3"], cc["y"]
+        x2 = (cc["x1"] + x3) / 2  # col2 center — C2's home cell
+        # Establish state A with a calm walk: touch C3 (col3), the ghost
+        # lands after C3 -> [C1, C3, ghost, C4, C5]; C3 slid to col2 and
+        # col3 is now the ghost's cell (sticky rest).
+        self._walk_to(x3, y)
+        self._settle()
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "C3" and d["nextName"] == "C4", d
+        # Fast return leg: ONE jump straight into C3's rect (col2).
+        self.page.mouse.move(x2, y)
+        self._settle()
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        # Settled-geometry answer for col2 center (C3's rect): the ghost is
+        # AFTER C3 -> 'before' -> the ghost crosses before C3 — back to the
+        # post-grab layout. DOM reality: the captured source C2 stays in the
+        # DOM (display:none) BETWEEN C1 and C3 and the ghost lands after it
+        # ([gbar, C1, C2 hidden, ghost, C3, C4, C5]); the _ghost helper reads
+        # the raw previousElementSibling .tab-name, so prevName is the hidden
+        # source 'C2'.
+        assert d["prevName"] == "C2" and d["nextName"] == "C3", d
+        self._cancel_mouse()
+
 
 class TestNoMansLandTerritory:
     """Территории вкладок — нет ничейных полос между вкладками и шапками.
@@ -20938,7 +20981,15 @@ class TestRailCenterTerritories:
         cards = self._cards()
         b = [c for c in cards if c["name"] == "B"][0]
         self._hover(b["left"] + 4, self._row_y())  # touch B (one possible reflow)
-        self.page.wait_for_timeout(30)
+        # Wait out the FLIP slide before resetting the counter: the tolerated
+        # reflow's transitionstart must fire BEFORE the reset. Headless frames
+        # delay transitionstart far past the original 30ms, so it used to leak
+        # into the wander window (__flip=1). With visit continuity this hover
+        # IS a fresh touch (the walk's last step landed in the ghost's shifted
+        # sticky cell — the visit ended), so the reflow is now the norm; the
+        # wander assertions below are the real semantics. 350ms — the same
+        # settle margin _touch_b uses.
+        self.page.wait_for_timeout(350)
         self.page.evaluate("window.__flip = 0")
         order_before = self._slot_order()
         # wander inside B's rect: frozen — no reflow
