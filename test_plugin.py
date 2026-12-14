@@ -19248,6 +19248,81 @@ class TestFullRowGapJerk:
         """Chase-вариант, источник сверху (A1), H=2."""
         self._load(h_full=False)
         self._sweep_chase("A1")
+
+    def _sweep_header_reentry(self, src, hidden_key, phase):
+        """Остаточный путь (репорт №2): курсор БЫЛ в скрытой зоне (шапка
+        группы — заглушка спрятана ЦЕЛИКОМ, крайняя карточка полной строки
+        восстановлена restoreWrapHiddenCard), затем СНОВА касается зазора
+        между последней вкладкой G и шапкой H. Развидение (setGhostDisplay
+        '') возвращает клетку заглушки на её СТАРУЮ DOM-позицию — внутрь
+        полной строки G (фантом «+1 строка»: карточки G + заглушка), и всё
+        ниже G на мгновение уезжает вниз на строку. Снимок FLIP обязан
+        браться ДО развидения (settled-состояние предыдущего тика), иначе
+        снимок фиксирует фантом как «first»: старт-трансформ = +высота
+        строки, карточки ниже G («дёргаются вниз») и слайдом возвращаются.
+        Ключевое отличие от _sweep_chase: между движениями фаз ЕСТЬ выдержка
+        (50ms) — плотные последовательные mousemove браузер коалесцирует в
+        один pointermove, и в chase-тесте фантомный тик просто не наступал
+        (баг был для него невидим); в реальном жесте курсор между зонами
+        десятки мс — каждый тик срабатывает."""
+        wp = self._wp()
+        base = self._gap_probe()
+        self._grab(src)
+        self._settle()
+        base = self._gap_probe()
+        # 1) строка G: заглушка внутри G, крайняя карточка wrap-hidden
+        self.page.mouse.move(wp["colX"], wp["rowY"])
+        self.page.wait_for_timeout(50)
+        m0 = self._gap_probe()
+        assert m0["t5disp"] == "none", (
+            "преусловие: T5 не wrap-hidden (заглушка внутри полной строки G): %s" % m0)
+        # 2) скрытая зона: заглушка спрятана ЦЕЛИКОМ, крайняя карточка возвращена.
+        # Шапка — компактная pill-ка (≈210px): x-координаты gbarH/gbarG из _wp
+        # (центр T3) ПРОМАХИВАЮТ pill (elementFromPoint падает на фон списка,
+        # скрытая ветка не срабатывает) — бьём в центр самой pill-ки.
+        hid_gid = "gH" if hidden_key == "gbarH" else "gG"
+        hid = json.loads(self.page.evaluate("""(gid) => {
+          const b = document.querySelector('.gbar[data-group-id="' + gid + '"]')
+            .getBoundingClientRect();
+          return JSON.stringify({x: b.left + b.width / 2, y: b.top + b.height / 2});
+        }""", hid_gid))
+        self.page.mouse.move(hid["x"], hid["y"])
+        self.page.wait_for_timeout(50)
+        m0 = self._gap_probe()
+        assert m0["t5disp"] == "", (
+            "преусловие: T5 не восстановлен после ухода на шапку: %s" % m0)
+        # 3) зазор СНОВА — триггерный тик (развидение на старой DOM-позиции)
+        g = wp["gap"]
+        self.page.mouse.move(g["x"], g["y"])
+        self.page.wait_for_timeout(50)
+        self._sample_mid_slide(base, phase)
+        self._settle()
+        m = self._gap_probe()
+        for n2 in self.g_names + self.h_names:
+            if m[n2] is None or base[n2] is None:
+                continue
+            assert abs(m[n2] - base[n2]) <= 2.5, (
+                "settled: %s сдвинулся %s -> %s: %s" % (n2, base[n2], m[n2], m))
+        assert abs(m["gbarH"] - base["gbarH"]) <= 2.5, (
+            "settled: шапка H сдвинулась %s -> %s: %s" % (base["gbarH"], m["gbarH"], m))
+        assert len(m["gRows"]) == 1, ("settled: у G %d строк" % len(m["gRows"]), m)
+        self._release_home()
+
+    def test_gap_reentry_from_h_header(self):
+        """Репорт №2: строка G -> шапка H -> зазор СНОВА. Источник A1, H=2."""
+        self._load(h_full=False)
+        self._sweep_header_reentry("A1", "gbarH", "reentry-gbarH-h2")
+
+    def test_gap_reentry_from_h_header_h5(self):
+        """Репорт №2, H=5 (тоже полная строка снизу). Источник A1."""
+        self._load(h_full=True)
+        self._sweep_header_reentry("A1", "gbarH", "reentry-gbarH-h5")
+
+    def test_gap_reentry_from_g_header(self):
+        """Репорт №2, вариант: скрытая зона = шапка самой G. Источник A1, H=2."""
+        self._load(h_full=False)
+        self._sweep_header_reentry("A1", "gbarG", "reentry-gbarG-h2")
+
 class TestWordmarkLeftRail:
     """Wordmark «BlatTabs» — в левой рейке над поиском (.rail-brand);
     центральный .head удалён — чипы пространств и список вкладок сверху;

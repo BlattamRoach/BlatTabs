@@ -3418,27 +3418,32 @@ function trackCardDragAt(clientX, clientY, targetEl) {
   }
   if (!t || !tabsList.contains(t)) return false;
   const anchor = cursorCardAnchor(clientX, clientY);
+  // FLIP (pointer path ONLY): when the slot anchor actually CHANGES — record
+  // rects of the visible cards before the move, then apply the slide
+  // transform after it. One FLIP pass per anchor change. The synthetic
+  // HTML5 path never FLIPs — its geometry is untouched.
+  // ВАЖНО: снимок — ДО ВСЕХ рефлоу этого события, и ПЕРВЫЙ рефлоу здесь —
+  // РАЗВИДЕНИЕ заглушки (setGhostDisplay('') ниже): «first» = истинное
+  // до-состояние (settled-раскладка предыдущего тика), «last» = финальная
+  // раскладка после хода. Если любой рефлоу стоит ПЕРЕД снимком — снимок
+  // фиксирует фантомную раскладку. Два известных фантома: (1) заглушка ЕЩЁ
+  // в строке row-full группы, а restoreWrapHiddenCard уже вернул её крайнюю
+  // карточку (6 ячеек = +1 строка), затем moveGhostSlot уводит заглушку и
+  // строка схлопывается; (2) заглушка была СПРЯТАНА (курсор над .gbar /
+  // пустой полосой — крайняя карточка полной строки уже восстановлена), и
+  // развидение возвращает её клетку на СТАРУЮ DOM-позицию внутрь этой
+  // строки (снова +1 строка): фантом фиксируется как «first», рефлоу тика
+  // его схлопывает, и FLIP старт-трансформ = (фантом − финал) = +высота
+  // строки — ВСЕ карточки ниже группы уезжают ВНИЗ на строку и слайдом
+  // возвращаются («дерганье вниз» при повторном входе в список из скрытой
+  // зоны: репорт №2, курсор касается зазора между последней вкладкой G и
+  // шапкой H ниже). Поэтому снимок стоит ДО развидения; остальные рефлоу
+  // тика (wrap-hidden + ход заглушки + холдер) — тоже после снимка.
+  const changed = anchor && pd && pd.armed &&
+      (!pdLastAnchor || pdLastAnchor.el !== anchor.el || pdLastAnchor.side !== anchor.side);
+  const firstRects = changed ? snapshotCardRects() : null;
   setGhostDisplay('');
   if (anchor) {
-    // FLIP (pointer path ONLY): when the slot anchor actually CHANGES — record
-    // rects of the visible cards before the move, then apply the slide
-    // transform after it. One FLIP pass per anchor change. The synthetic
-    // HTML5 path never FLIPs — its geometry is untouched.
-    // ВАЖНО: снимок — ДО ВСЕХ рефлоу этого события (wrap-hidden + ход
-    // заглушки + холдер): «first» = истинное до-состояние (settled-раскладка
-    // предыдущего тика), «last» = финальная раскладка после хода. Если любой
-    // рефлоу стоит ПЕРЕД снимком — снимок фиксирует фантомную раскладку:
-    // например, restoreWrapHiddenCard возвращает крайнюю карточку row-full
-    // группы, пока заглушка ЕЩЁ в её строке (6 ячеек = +1 строка), а затем
-    // moveGhostSlot уводит заглушку и строка схлопывается. FLIP старт-
-    // трансформ = (фантом − финал) = +высота строки: ВСЕ карточки ниже
-    // группы (крайняя карточка G, сама H и всё под ней) на 200ms уезжают
-    // ВНИЗ на строку и слайдом возвращаются — «дерганье вниз» вкладок под
-    // группой при касании зазора между её последней вкладкой и шапкой
-    // следующей группы (баг G<->H gap).
-    const changed = pd && pd.armed &&
-        (!pdLastAnchor || pdLastAnchor.el !== anchor.el || pdLastAnchor.side !== anchor.side);
-    const firstRects = changed ? snapshotCardRects() : null;
     // «row-full» группа: держим/снимаем временное скрытие крайней карточки —
     // её рефлоу входит в post-геометрию FLIP (applyFlipFrom читает финальную
     // раскладку); скрытая карточка в снимок не попадёт и «мигнёт» на месте
