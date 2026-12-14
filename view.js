@@ -367,6 +367,15 @@ let dragGhostSlot = null; // ghost-slot: пустая заглушка разм�
 let dragSourceGroupId = null; // id перетаскиваемой группы (reorder шапок внутри пространства)
 let pdLastTouchCard = null; // last card TOUCHED by the cursor (card path): reflow only on touch
 let pdLastTouchAnchor = null; // the anchor returned at that touch (frozen while the cursor stays inside the card; gap/sticky anchors must not poison it)
+// VISIT CONTINUITY (user report 14.12.2026 — oscillation between an adjacent
+// tab pair «died»: the stale freeze blocked the fresh side recomputation
+// after the FLIP reflow moved the territory under the cursor): the card
+// resolved by the PREVIOUS cursorCardAnchor event. The freeze HITs only
+// when the previous event ALSO resolved to the same card — a visit to the
+// ghost's sticky cell / another card / a gap ends the visit, and re-entry
+// into a card rect recomputes the side against the ghost's CURRENT DOM
+// position. Consecutive same-card events (mid-FLIP yank) still HIT.
+let pdPrevResolvedCard = null; // card territory resolved by the previous event (null — sticky/legacy/edge)
 let dragSourceSpaceId = null; // id перетаскиваемого чипа (reorder пространств в ряду чипов)
 let dragGhostChipSlot = null; // ghost-slot чипа: тёплая заглушка размера чипа (26px) в ряду
                               // #space-chips — единственный индикатор вставки при drag чипа
@@ -2551,7 +2560,8 @@ function layoutRect(el) {
 // cell, the owner slides to where the drag came from. Approach side maps to
 // the ghost side: left/above -> 'after' (owner slides earlier in the DOM),
 // right/below -> 'before' (owner slides later). The anchor is FROZEN while
-// the cursor stays in the same owner's territory (pdLastTouchCard); reflow
+// the cursor stays in the same owner's territory (pdLastTouchCard) AND the
+// PREVIOUS event also resolved to that card (visit continuity); reflow
 // happens only at territory borders (gap midpoints, row/section midpoints).
 // Row ends keep the legacy A3a; above the first section header — legacy A3c;
 // the bottom band (below the last row of the last section) never reaches
@@ -2560,7 +2570,18 @@ function layoutRect(el) {
 // this function (A3a/A3c and edge cases) — the rail→center path switched to
 // cursorCardAnchor (RAIL→CENTER parity), the chip path anchors by its own
 // chip-row midpoint rule.
+// VISIT CONTINUITY wrapper: stamps the card resolved by THIS event into
+// pdPrevResolvedCard for the NEXT event's freeze-hit checks. The inner
+// function reads the PREVIOUS event's resolution through the prevResolved
+// parameter (the module var is reset to null — sticky/legacy/edge paths
+// resolve to no card and end the visit).
 function cursorCardAnchor(clientX, clientY) {
+  const prevResolved = pdPrevResolvedCard;
+  pdPrevResolvedCard = null;
+  return cursorCardAnchorResolve(clientX, clientY, prevResolved);
+}
+
+function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
   if (slotIsSourceHome(clientY)) return { el: dragSourceCardEl, side: 'after' };
   // Гонка отложенного создания заглушки (dragover раньше setTimeout(0)):
   // исходник ещё виден, курсор над НИМ — домашний слот (дроп — no-op).
@@ -2661,7 +2682,11 @@ function cursorCardAnchor(clientX, clientY) {
   // and re-commits. The vertical zones (default flip=false) freeze on the
   // owner alone (freeze по территории).
   const commitOwner = (owner, side, flip) => {
-    if (pdLastTouchCard === owner &&
+    // VISIT CONTINUITY: this event resolved to the owner — stamp it for
+    // the next event; the HIT below requires the PREVIOUS event to have
+    // resolved to the same owner as well.
+    pdPrevResolvedCard = owner;
+    if (pdLastTouchCard === owner && prevResolved === owner &&
         (!flip || (pdLastTouchAnchor && pdLastTouchAnchor.side === side)))
       return pdLastTouchAnchor;
     pdLastTouchCard = owner;
@@ -2761,10 +2786,15 @@ function cursorCardAnchor(clientX, clientY) {
       if (owner === ghost) return stickyGhostAnchor();
       // Owner is a card.
       const card = owner;
+      // VISIT CONTINUITY: this event resolved to the card's territory —
+      // stamp it for the next event (the commitOwner delegation below
+      // re-stamps the same card; the override/HIT/fresh returns keep it).
+      pdPrevResolvedCard = card;
       const crect = layoutRect(card);
       if (clientX >= crect.left && clientX <= crect.right) {
-        // Touch rule (unchanged): section-boundary override for the first
-        // card of a section + freeze + DOM-side flip.
+        // Touch rule: section-boundary override for the first card of a
+        // section + freeze (visit continuity: the HIT requires the
+        // PREVIOUS event to have resolved to the same card) + DOM-side flip.
         const gi = gIdx.get(card);
         const header = sectionHeaderBefore(card);
         if (header && gi > 0 && tabGroupOf(card.__tab) !== tabGroupOf(cards[gi - 1].__tab)) {
@@ -2773,7 +2803,7 @@ function cursorCardAnchor(clientX, clientY) {
           if (below) return { el: header, side: 'after' };
           return { el: cards[gi - 1], side: 'after' };
         }
-        if (pdLastTouchCard === card) return pdLastTouchAnchor;
+        if (pdLastTouchCard === card && prevResolved === card) return pdLastTouchAnchor;
         pdLastTouchCard = card;
         const g = dragGhostSlot;
         let anchor;
