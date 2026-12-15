@@ -593,16 +593,17 @@
     #settings-modal .lang-row { display: flex; gap: 8px; }
     #settings-modal .lang-row .btn.active { background: var(--ink); color: var(--on-ink); box-shadow: none; }
     /* Кастомизация: строки «Цвета»/«Размер и форма»/«Шрифт» (только токены) */
-    #settings-modal .cust-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    #settings-modal .cust-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
     #settings-modal .cust-lbl { flex: 1 1 auto; min-width: 0; font: 400 12.5px/1.4 var(--font-ui); color: var(--text-soft); }
-    #settings-modal .cust-row input[type="color"] { flex: 0 0 auto; width: 34px; height: 26px; padding: 2px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); cursor: pointer; }
+    #settings-modal .cust-row input[type="color"] { flex: 0 0 auto; width: 36px; height: 28px; padding: 2px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line2); background: var(--bg); cursor: pointer; }
     #settings-modal .cust-row input[type="range"] { flex: 1 1 auto; accent-color: var(--ink); }
-    #settings-modal .cust-row select { flex: 0 0 auto; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); cursor: pointer; }
+    #settings-modal .cust-row select { flex: 0 0 auto; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); cursor: pointer; }
     #settings-modal .cust-val { flex: 0 0 auto; min-width: 44px; text-align: right; font: 400 11.5px/1 var(--font-mono); color: var(--text-muted); }
     #settings-modal .cust-reset { flex: 0 0 auto; }
     #settings-modal .cust-section-actions { margin-top: 6px; }
     /* Пресеты — профили внешнего вида: строка сохранения + список (как .trash-row) */
     #settings-modal .preset-save-row { display: flex; gap: 8px; margin-bottom: 8px; }
+    #settings-modal .preset-save-row .btn { flex: 0 0 auto; white-space: nowrap; }
     #settings-modal #preset-name-input { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); }
     #settings-modal #preset-name-input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
     #settings-modal .preset-list { display: flex; flex-direction: column; gap: 4px; }
@@ -619,7 +620,7 @@
       border-radius: var(--card-radius); box-shadow: 0 0 0 1px var(--line);
       margin-top: 10px;
     }
-    #settings-modal .faq-item { margin-bottom: 14px; }
+    #settings-modal .faq-item { margin-bottom: 16px; }
     #settings-modal .faq-item:last-child { margin-bottom: 0; }
     #settings-modal .faq-q { font-size: 13px; font-weight: 600; color: var(--text); margin: 0 0 4px; }
     #settings-modal .faq-a { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin: 0; }
@@ -656,7 +657,7 @@
       font-size: 200px; font-weight: 300; line-height: 1; color: var(--qs-letter);
       user-select: none;
     }
-    .qs-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+    .qs-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 6px 0; }
     .qs-row input { margin-top: 2px; accent-color: var(--ink); }
     .qs-lbl { display: flex; flex-direction: column; gap: 2px; }
     .qs-t { font-size: 13px; font-weight: 600; color: var(--text); }
@@ -835,7 +836,6 @@
           <button class="settings-nav-item active" data-section="appearance" data-i18n="nav_appearance">Внешний вид</button>
           <button class="settings-nav-item" data-section="general" data-i18n="nav_general">Общие</button>
           <button class="settings-nav-item" data-section="hotkeys" data-i18n="nav_hotkeys">Горячие клавиши</button>
-          <button class="settings-nav-item" data-section="experimental" data-i18n="nav_experimental">Экспериментальное</button>
           <button class="settings-nav-item" data-section="faq" data-i18n="nav_faq">FAQ</button>
           <button class="settings-nav-item" data-section="about" data-i18n="nav_about">О программе</button>
         </nav>
@@ -1067,6 +1067,24 @@
           <button class="btn btn-ghost" id="lang-btn-en" data-i18n="lang_en">English</button>
         </div>
       </section>
+      <!-- Поиск — быстрый поиск ( BlattamQuickSearch) и автофокус (search-focus); перенесено в панель «Общие» -->
+      <section class="settings-section" id="qs-section">
+        <h4 class="settings-section-title" data-i18n="qs_title">Поиск</h4>
+        <label class="qs-row">
+          <input type="checkbox" id="qs-toggle">
+          <span class="qs-lbl">
+            <span class="qs-t" data-i18n="qs_search">Быстрый поиск</span>
+            <span class="qs-s" data-i18n="qs_search_sub">Печатайте буквы — поиск начнётся сразу, без клика по строке</span>
+          </span>
+        </label>
+        <label class="qs-row">
+          <input type="checkbox" id="sf-toggle">
+          <span class="qs-lbl">
+            <span class="qs-t" data-i18n="sf_focus">Автофокус в поиск</span>
+            <span class="qs-s" data-i18n="sf_focus_sub">После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать</span>
+          </span>
+        </label>
+      </section>
           </div>
           <div class="settings-pane" id="settings-pane-hotkeys" style="display:none;">
       <section class="settings-section" id="hk-section">
@@ -1083,25 +1101,6 @@
         <div class="hk-row"><span class="hk-lbl" data-i18n="hk_theme">Переключить тему</span><div class="hk-box" data-action="theme" role="button" tabindex="0" data-i18n-aria="hk_theme"><span class="hk-val hk-empty"></span><button class="hk-clear" data-i18n-title="hk_clear" style="display:none;">×</button></div></div>
         <div class="hk-row"><span class="hk-lbl" data-i18n="hk_settings">Открыть настройки</span><div class="hk-box" data-action="settings" role="button" tabindex="0" data-i18n-aria="hk_settings"><span class="hk-val hk-empty"></span><button class="hk-clear" data-i18n-title="hk_clear" style="display:none;">×</button></div></div>
         <div class="hk-row"><button class="btn btn-ghost" id="hk-reset-all" data-i18n="hk_reset_all">Сбросить всё</button></div>
-      </section>
-          </div>
-          <div class="settings-pane" id="settings-pane-experimental" style="display:none;">
-      <section class="settings-section" id="qs-section">
-        <h4 class="settings-section-title" data-i18n="qs_title">Экспериментальное</h4>
-        <label class="qs-row">
-          <input type="checkbox" id="qs-toggle">
-          <span class="qs-lbl">
-            <span class="qs-t" data-i18n="qs_search">Быстрый поиск</span>
-            <span class="qs-s" data-i18n="qs_search_sub">Печатайте буквы — поиск начнётся сразу, без клика по строке</span>
-          </span>
-        </label>
-        <label class="qs-row">
-          <input type="checkbox" id="sf-toggle">
-          <span class="qs-lbl">
-            <span class="qs-t" data-i18n="sf_focus">Автофокус в поиск</span>
-            <span class="qs-s" data-i18n="sf_focus_sub">После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать</span>
-          </span>
-        </label>
       </section>
           </div>
           <div class="settings-pane" id="settings-pane-faq" style="display:none;">
@@ -1154,7 +1153,7 @@
           </div>
           <div class="faq-item">
             <p class="faq-q" data-i18n="faq12_q">Что такое быстрый поиск?</p>
-            <p class="faq-a" data-i18n="faq12_a">Экспериментальная фича: Настройки → «Экспериментальное» → «Быстрый поиск». Печатаете буквы — поиск начнётся сразу, без клика по строке ввода.</p>
+            <p class="faq-a" data-i18n="faq12_a">Настройки → «Общие» → «Поиск» → «Быстрый поиск». Печатаете буквы — поиск начнётся сразу, без клика по строке ввода.</p>
           </div>
           <div class="faq-item">
             <p class="faq-q" data-i18n="faq13_q">Как переключить язык интерфейса?</p>

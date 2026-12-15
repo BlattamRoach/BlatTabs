@@ -18,8 +18,8 @@
 - **Newtab-override** — страница новой вкладки становится вашим менеджером вкладок (Ctrl+T).
 - **Папки и вложенные папки** — категории вкладок, папки внутри папок (1 уровень), перенос карточки дропдауном или перетаскиванием.
 - **Поиск** — мгновенная фильтрация по имени, заголовку и URL.
-- **Быстрый поиск (экспериментальный режим)** — включите в настройках: печатайте буквы, и поиск начнётся сразу, без клика по строке (с вспышкой буквы в центре).
-- **Автофокус в поиск (экспериментальный)** — тумблер в настройках («Экспериментальное»): после кнопки «+» или Ctrl+T курсор сразу встаёт в строку поиска — можно печатать сразу, без клика по строке.
+- **Быстрый поиск** — тумблер в настройках («Общие» → «Поиск»): печатайте буквы, и поиск начнётся сразу, без клика по строке (с вспышкой буквы в центре).
+- **Автофокус в поиск** — тумблер в настройках («Общие» → «Поиск»): после кнопки «+» или Ctrl+T курсор сразу встаёт в строку поиска — можно печатать сразу, без клика по строке.
 - **Drag & drop** — перетаскивание карточек на чипы папок (нативный HTML5 DnD, без библиотек).
 - **Зеркало вкладок браузера** — правая рейка выводит открытые вкладки браузера в том же порядке, что и верхняя полоса (перетаскивание в рейке переставляет реальные вкладки; открытие и закрытие вкладок обновляет рейку сразу). Перетащите вкладку из рейки в сетку карточек — она сохранится карточкой, браузерная вкладка останется открытой.
 - **Перестановка пространств** — перетащите чип пространства на другой чип: по ряду за курсором идёт тёплая слот-заглушка (единственный индикатор вставки, как при перетаскивании карточек); левая половина цели — вставить перед, правая — после; порядок чипов меняется, вкладки и активное пространство остаются на своих местах; дроп в любом месте ряда (зазор между чипами, отступы, кнопка «+ Пространство») — в позицию заглушки (как при перетаскивании карточек). Дроп карточки на чип пространства (перенос вкладки в пространство) — как раньше.
@@ -58,7 +58,7 @@ The design is minimal monochrome, Vercel-style: black/white/grey, system font, c
 - **New-tab override** — the new-tab page becomes your tab manager (Ctrl+T).
 - **Folders & nested folders** — categories, folders inside folders (1 level), move cards via the folder dropdown or drag & drop.
 - **Search** — instant filter by name, title and URL.
-- **Autofocus search (experimental)** — a toggle in the settings («Experimental»): after the «+» button or Ctrl+T the cursor lands right in the search box — start typing immediately, no click needed.
+- **Autofocus search** — a toggle in the settings ("General" → "Search"): after the «+» button or Ctrl+T the cursor lands right in the search box — start typing immediately, no click needed.
 - **Drag & drop** — drag cards onto folder chips (native HTML5 DnD, no libraries).
 - **Browser tabs mirror** — the right rail lists your open browser tabs in the same order as the top strip (dragging them in the rail reorders the real tabs; new tabs and closes update the rail live). Drag a tab from the rail into the card grid to save it as a card — the browser tab stays open.
 - **Open all tabs of a group** — the ⧉ button on a group's header (revealed on hover) opens every tab of that group in new browser tabs; works for collapsed groups too.
