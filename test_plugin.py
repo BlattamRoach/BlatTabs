@@ -14095,7 +14095,7 @@ class TestSettingsBackground:
             titles = json.loads(self.page.evaluate(
                 "JSON.stringify([...document.querySelectorAll('#settings-modal .settings-section-title')]"
                 ".map(el => el.textContent.trim()))"))
-            assert titles == ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки", "Язык", "Горячие клавиши", "Экспериментальное", "Частые вопросы", "О программе"]
+            assert titles == ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки", "Язык", "Поиск", "Горячие клавиши", "Частые вопросы", "О программе"]
             assert self.page.evaluate("document.getElementById('bg-file-btn').textContent.trim()") == "Выбрать картинку"
             assert self.page.evaluate("document.getElementById('bg-clear-btn').textContent.trim()") == "Убрать"
             # скрытый input-файла рядом с #import-input
@@ -14265,7 +14265,7 @@ class TestSettingsTabColor:
             titles = json.loads(self.page.evaluate(
                 "JSON.stringify([...document.querySelectorAll('#settings-modal .settings-section-title')]"
                 ".map(el => el.textContent.trim()))"))
-            assert titles == ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки", "Язык", "Горячие клавиши", "Экспериментальное", "Частые вопросы", "О программе"]
+            assert titles == ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки", "Язык", "Поиск", "Горячие клавиши", "Частые вопросы", "О программе"]
             assert self.page.evaluate("document.getElementById('tab-color-input').type") == "color"
             assert self.page.evaluate(
                 "document.getElementById('tab-color-reset').textContent.trim()") == "Сбросить"
@@ -19666,7 +19666,7 @@ class TestI18n:
         assert d["ru_active"] is False, d
         assert d["en_active"] is True, d
         assert d["doc_lang"] == "en", d
-        assert d["navs"] == ["Appearance", "General", "Hotkeys", "Experimental", "FAQ", "About"], d
+        assert d["navs"] == ["Appearance", "General", "Hotkeys", "FAQ", "About"], d
         assert d["h4"] == "Language", d
 
     def test_toggle_back_to_ru(self):
@@ -20513,7 +20513,7 @@ class TestEmptyGroupAlwaysCollapsed:
             ["gbar gbar-collapsed", "gbar gbar-collapsed", "gbar gbar-collapsed"]
 
 # ==========================================
-#  Quick search (experimental mode)
+#  Quick search (настройки: «Общие» → «Поиск»)
 # ==========================================
 class TestQuickSearch:
     @pytest.fixture(autouse=True)
@@ -20561,7 +20561,7 @@ class TestQuickSearch:
         self.page.locator("#settings-modal .settings-nav-item[data-section='" + section + "']").click()
 
     def _flip_toggle(self):
-        self._open_pane("experimental")
+        self._open_pane("general")
         self.page.evaluate("""(() => {
           const t = document.getElementById('qs-toggle');
           t.click();
@@ -20575,7 +20575,7 @@ class TestQuickSearch:
         self._open_settings()
         assert self.page.evaluate("!!document.getElementById('qs-section')")
         assert self.page.evaluate(
-            "document.querySelector('#qs-section .settings-section-title').textContent") == "Экспериментальное"
+            "document.querySelector('#qs-section .settings-section-title').textContent") == "Поиск"
         assert not self.page.evaluate("document.getElementById('qs-toggle').checked")
 
     def test_toggle_writes_storage(self):
@@ -20771,7 +20771,7 @@ class TestSearchFocus:
         self.page.locator("#settings-modal .settings-nav-item[data-section='" + section + "']").click()
 
     def _flip_sf_toggle(self):
-        self._open_pane("experimental")
+        self._open_pane("general")
         self.page.evaluate("""(() => {
           const t = document.getElementById('sf-toggle');
           t.click();
@@ -20788,12 +20788,12 @@ class TestSearchFocus:
     def _load_boot(self):
         self.page.evaluate(load_file("search-focus.js") + "; 'boot'")
 
-    # --- Строка в настройках («Экспериментальное») ---
+    # --- Строка в настройках («Общие» → «Поиск») ---
 
     def test_toggle_present_after_quick_search(self):
         load_view(self.page, tabs=self.TABS)
         self._open_settings()
-        self._open_pane("experimental")
+        self._open_pane("general")
         keys = json.loads(self.page.evaluate(
             "JSON.stringify([...document.querySelectorAll('#qs-section .qs-row .qs-t')].map(e => e.dataset.i18n))"))
         assert keys == ["qs_search", "sf_focus"]
@@ -21307,7 +21307,7 @@ class TestCustomTheme:
               "--card-radius", "--card-gap", "--card-min", "--card-height",
               "--card-name-size", "--main-pad-x", "--font-ui"]
     TITLES = ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки",
-              "Язык", "Горячие клавиши", "Экспериментальное",
+              "Язык", "Поиск", "Горячие клавиши",
               "Частые вопросы", "О программе"]
 
     @pytest.fixture(autouse=True)
@@ -24354,7 +24354,7 @@ class TestRailBackgrounds:
             self._open()
             # новые разделы сразу после «Фона» («Цвет вкладок» больше не раздел)
             assert self._titles() == ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки",
-                                      "Фон правой рейки", "Язык", "Горячие клавиши", "Экспериментальное",
+                                      "Фон правой рейки", "Язык", "Поиск", "Горячие клавиши",
                                       "Частые вопросы", "О программе"]
             for which in ("left", "right"):
                 assert self.page.evaluate(
@@ -24483,15 +24483,16 @@ class TestRailBackgrounds:
 # ==========================================
 
 class TestSettingsNavRestructure:
-    """Волна 2: панель «Кастомизация» перераспределена на 6 разделов
-    (Внешний вид / Общие / Горячие клавиши / Экспериментальное / FAQ / О программе);
-    дефолтный раздел — «Внешний вид»."""
+    """Навигация настроек: 5 разделов
+    (Внешний вид / Общие / Горячие клавиши / FAQ / О программе);
+    дефолтный раздел — «Внешний вид». Секция «Поиск» (qs-section) живёт
+    в панели «Общие» (бывший отдельный раздел упразднён)."""
 
-    SECTIONS = ["appearance", "general", "hotkeys", "experimental", "faq", "about"]
-    RU_LABELS = ["Внешний вид", "Общие", "Горячие клавиши", "Экспериментальное", "FAQ", "О программе"]
-    EN_LABELS = ["Appearance", "General", "Hotkeys", "Experimental", "FAQ", "About"]
+    SECTIONS = ["appearance", "general", "hotkeys", "faq", "about"]
+    RU_LABELS = ["Внешний вид", "Общие", "Горячие клавиши", "FAQ", "О программе"]
+    EN_LABELS = ["Appearance", "General", "Hotkeys", "FAQ", "About"]
     TITLES = ["Пресеты", "Тема", "Цвета", "Размер и форма", "Шрифт", "Фон", "Фон левой рейки", "Фон правой рейки",
-              "Язык", "Горячие клавиши", "Экспериментальное", "Частые вопросы", "О программе"]
+              "Язык", "Поиск", "Горячие клавиши", "Частые вопросы", "О программе"]
 
     @pytest.fixture(autouse=True)
     def _setup(self, page):
@@ -24512,7 +24513,7 @@ class TestSettingsNavRestructure:
         return self.page.evaluate(
             "document.getElementById('settings-pane-" + section + "').style.display")
 
-    def test_nav_six_items_ru_labels(self):
+    def test_nav_five_items_ru_labels(self):
         load_view(self.page)
         self._open()
         d = json.loads(self.page.evaluate("""(() => {
@@ -24523,7 +24524,7 @@ class TestSettingsNavRestructure:
             labels: items.map(b => b.textContent.trim())
           });
         })()"""))
-        assert d["count"] == 6, d
+        assert d["count"] == 5, d
         assert d["sections"] == self.SECTIONS, d
         assert d["labels"] == self.RU_LABELS, d
 
@@ -24575,6 +24576,7 @@ class TestSettingsNavRestructure:
             lang: inPane('lang-section'),
             qs: inPane('qs-section'),
             oldPane: !!document.getElementById('settings-pane-customization'),
+            expPaneGone: !document.getElementById('settings-pane-experimental'),
             mainOrder: [...document.querySelectorAll('.settings-main .settings-pane')].map(p => p.id)
           });
         })()"""))
@@ -24588,10 +24590,11 @@ class TestSettingsNavRestructure:
         assert d["tabColorInColors"] == "in-colors", d
         assert d["separateSectionGone"] is True, d
         assert d["lang"] == "settings-pane-general", d
-        assert d["qs"] == "settings-pane-experimental", d
+        assert d["qs"] == "settings-pane-general", d
         assert d["oldPane"] is False, d
+        assert d["expPaneGone"] is True, d
         assert d["mainOrder"] == ["settings-pane-appearance", "settings-pane-general",
-                                  "settings-pane-hotkeys", "settings-pane-experimental",
+                                  "settings-pane-hotkeys",
                                   "settings-pane-faq", "settings-pane-about"], d
 
     def test_section_titles_exact_order_both_themes(self):
@@ -25211,8 +25214,8 @@ class TestHotkeys:
             labels: items.map(b => b.textContent.trim())
           });
         })()"""))
-        assert d["count"] == 6, d
-        assert d["sections"] == ["appearance", "general", "hotkeys", "experimental", "faq", "about"], d
+        assert d["count"] == 5, d
+        assert d["sections"] == ["appearance", "general", "hotkeys", "faq", "about"], d
         assert d["labels"][2] == "Горячие клавиши", d
         assert self.page.evaluate(
             "document.getElementById('settings-pane-hotkeys').style.display") != "none"

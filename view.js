@@ -96,9 +96,9 @@ chrome.storage.local.get(['blattam-bg-image-left', 'blattam-bg-image-right'], (r
   applyRailBackgroundImage('left', result['blattam-bg-image-left'] || '');
   applyRailBackgroundImage('right', result['blattam-bg-image-right'] || '');
 });
-// Быстрый поиск (экспериментальный): blattam-quick-search (local), по умолчанию off.
+// Быстрый поиск (настройки → «Общие» → «Поиск»): blattam-quick-search (local), по умолчанию off.
 let quickSearchOn = false;
-// Автофокус в поиск (экспериментальный): blattam-search-focus (local), по умолчанию off.
+// Автофокус в поиск (настройки → «Общие» → «Поиск»): blattam-search-focus (local), по умолчанию off.
 // После «+»/Ctrl+T фокус держит омнибокс Chrome, и свежая newtab-страница не может
 // забрать его focus()/window.focus() (crbug 243102 WontFix). Обходной путь
 // (crbug.com/1085779#c26): self-редирект с маркером ?sf=1 — после смены URL вкладка
@@ -873,7 +873,7 @@ document.addEventListener('keydown', (e) => {
   if (settingsModal.classList.contains('open') && e.key === 'Escape') closeSettingsModal();
 });
 
-// Двухпанное окно: слева навигация разделов («Внешний вид»/«Общие»/«Горячие клавиши»/«Экспериментальное»/«FAQ»/«О программе» — кнопки
+// Двухпанное окно: слева навигация разделов («Внешний вид»/«Общие»/«Горячие клавиши»/«FAQ»/«О программе» — кнопки
 // .settings-nav-item), справа — контент; виден только активный
 // (#settings-pane-appearance и др. — display:none у неактивной).
 // Состояние — module-переменная по id раздела (переживает перерисовку, идемпотентна);
@@ -885,7 +885,7 @@ function setSettingsSection(id) {
   if (!settingsNavItems.some((b) => b.dataset.section === id)) id = 'appearance';
   settingsSection = id;
   settingsNavItems.forEach((b) => b.classList.toggle('active', b.dataset.section === id));
-  ['appearance', 'general', 'hotkeys', 'experimental', 'faq', 'about'].forEach((s) => {
+  ['appearance', 'general', 'hotkeys', 'faq', 'about'].forEach((s) => {
     const pane = document.getElementById('settings-pane-' + s);
     if (pane) pane.style.display = (s === id) ? '' : 'none';
   });
