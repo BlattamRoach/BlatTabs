@@ -98,10 +98,19 @@ chrome.storage.local.get(['blattam-bg-image-left', 'blattam-bg-image-right'], (r
 });
 // Быстрый поиск (экспериментальный): blattam-quick-search (local), по умолчанию off.
 let quickSearchOn = false;
+// Автофокус в поиск (экспериментальный): blattam-search-focus (local), по умолчанию off.
+// После «+»/Ctrl+T фокус держит омнибокс Chrome, и свежая newtab-страница не может
+// забрать его focus()/window.focus() (crbug 243102 WontFix). Обходной путь
+// (crbug.com/1085779#c26): self-редирект с маркером ?sf=1 — после смены URL вкладка
+// перестаёт быть «новой», фокус становится доступен. Редирект делает search-focus.js
+// из head view.html (до первой отрисовки); загрузка С маркером — фокус сюда.
+let searchFocusOn = false;
 // Захват фокуса у адресной строки: после Ctrl+T / «+» фокус у омнибокса Chrome,
 // и печатание уходит в адресную строку, а не на страницу (быстрый поиск молчит).
 // Скриптовый DOM-фокус возвращает фокус в страницу. Работает только при
 // включённом быстром поиске (иначе печатание всё равно никуда бы не денется).
+// Вытеснен автофокусом: при blattam-search-focus ON не запускается — ретраи
+// 250/700 мс украли бы фокус у строки поиска.
 window.__qsFocusInitCalls = 0;
 function grabPageFocus(force) {
   if (!force && document.hasFocus()) return;
@@ -119,11 +128,34 @@ function initFocusGrab() {
   setTimeout(() => grabPageFocus(), 250); // Chrome может держать омнибокс ещё немного
   setTimeout(() => grabPageFocus(), 700);
 }
-chrome.storage.local.get(['blattam-quick-search'], (result) => {
+// Маркер автофокуса в URL (параметр sf). href аргументом — для тестов харнеса
+// (страница о about:blank): по умолчанию берётся текущий location.
+function sfMarked(href) {
+  try {
+    return new URL(href || location.href).searchParams.has('sf');
+  } catch (e) {
+    return false;
+  }
+}
+// Фокус в строку поиска на загрузке С маркером и включённым тумблером.
+// Вызывается из storage-колбэка ниже; в тестах — с фиктивным href.
+function sfAutofocusIfMarked(href) {
+  if (!searchFocusOn || !sfMarked(href)) return false;
+  const s = document.getElementById('search');
+  if (!s) return false;
+  s.focus();
+  return true;
+}
+chrome.storage.local.get(['blattam-quick-search', 'blattam-search-focus'], (result) => {
   quickSearchOn = result['blattam-quick-search'] === true;
+  searchFocusOn = result['blattam-search-focus'] === true;
   const qsTgl = document.getElementById('qs-toggle');
   if (qsTgl) qsTgl.checked = quickSearchOn;
-  if (quickSearchOn) initFocusGrab();
+  const sfTgl = document.getElementById('sf-toggle');
+  if (sfTgl) sfTgl.checked = searchFocusOn;
+  // Автофокус вытесняет старый захват фокуса (иначе ретраи украли бы фокус у #search)
+  if (quickSearchOn && !searchFocusOn) initFocusGrab();
+  sfAutofocusIfMarked();
 });
 
 // === Цвет вкладок (кастомный фон карточек) ===
@@ -1191,6 +1223,15 @@ if (qsToggle) {
     quickSearchOn = qsToggle.checked;
     chrome.storage.local.set({ 'blattam-quick-search': quickSearchOn });
     if (!quickSearchOn) qsHide();
+  });
+}
+// Тумблер «Автофокус в поиск» в настройках. Эффект — на следующей новой вкладке:
+// здесь только сохранение состояния (редирект текущей страницы не нужен).
+const sfToggle = document.getElementById('sf-toggle');
+if (sfToggle) {
+  sfToggle.addEventListener('change', () => {
+    searchFocusOn = sfToggle.checked;
+    chrome.storage.local.set({ 'blattam-search-focus': searchFocusOn });
   });
 }
 
@@ -4597,6 +4638,16 @@ document.addEventListener('keydown', (e) => {
     selectedUrls.clear();
     renderTabs('');
     e.preventDefault();
+    return;
+  }
+
+  // Быстрый поиск при фокусе УЖЕ в строке поиска (автофокус после «+»/Ctrl+T
+  // или обычный клик): буква печатается нативно (input-слушатель фильтрует),
+  // обработчик НЕ дописывает её и НЕ preventDefault'ит — иначе двойной ввод.
+  // Но вспышка в центре обязательна — та же, что при фокусе мимо поля.
+  if (quickSearchOn && document.activeElement === searchInput &&
+      e.key.length === 1 && /^[\p{L}]$/u.test(e.key)) {
+    qsFlash(e.key);
     return;
   }
 

@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Автофокус в поиск: boot-скрипт self-редиректа с маркером ?sf=1 — до первой
+       отрисовки. Внешний файл (MV3 CSP запрещает inline), до theme.css (script не
+       ждёт загрузку CSS). Состав zip: search-focus.js в FILES build_zip.py. -->
+  <script src="search-focus.js"></script>
   <title data-i18n="page_title">BlatTabs — вкладки</title>
   <link rel="stylesheet" href="theme.css">
   <style>
@@ -1089,6 +1093,13 @@
           <span class="qs-lbl">
             <span class="qs-t" data-i18n="qs_search">Быстрый поиск</span>
             <span class="qs-s" data-i18n="qs_search_sub">Печатайте буквы — поиск начнётся сразу, без клика по строке</span>
+          </span>
+        </label>
+        <label class="qs-row">
+          <input type="checkbox" id="sf-toggle">
+          <span class="qs-lbl">
+            <span class="qs-t" data-i18n="sf_focus">Автофокус в поиск</span>
+            <span class="qs-s" data-i18n="sf_focus_sub">После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать</span>
           </span>
         </label>
       </section>

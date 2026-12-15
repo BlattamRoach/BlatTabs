@@ -599,7 +599,7 @@ POPUP_DOM = body_dom("popup.html")
 def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
               last_space=None, theme=None, confirm=False, browser_tabs=None,
               bg=None, bg_left=None, bg_right=None, tab_color=None, lang=None,
-              quick_search=None, custom_theme=None, trash=None,
+              quick_search=None, search_focus=None, custom_theme=None, trash=None,
               presets=None, active_preset=None, hotkeys=None):
     """about:blank + mock + данные + DOM view.html + view.js.
 
@@ -638,6 +638,8 @@ def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
         init.append("chrome.storage.local._data['blattam-lang'] = " + json.dumps(lang) + ";")
     if quick_search is not None:
         init.append("chrome.storage.local._data['blattam-quick-search'] = " + json.dumps(quick_search) + ";")
+    if search_focus is not None:
+        init.append("chrome.storage.local._data['blattam-search-focus'] = " + json.dumps(search_focus) + ";")
     if custom_theme is not None:
         init.append("chrome.storage.local._data['blattam-custom-theme'] = " + json.dumps(custom_theme, ensure_ascii=False) + ";")
     if presets is not None:
@@ -7717,6 +7719,15 @@ class TestRailMirrorIncognito:
         ])
         assert self._mirror() == []
 
+    def test_newtab_marked_url_still_excluded(self):
+        # Регрессия автофокуса: view.html?sf=1 (маркер self-редиректа search-focus.js) —
+        # та же newtab-страница, в зеркало правой рейки попадать не должна.
+        self._seed([
+            {"id": 105, "url": "chrome-extension://mock-extension-id/view.html?sf=1",
+             "windowId": 1, "index": 0},
+        ])
+        assert self._mirror() == []
+
     def test_incognito_excluded_after_tab_event(self):
         self._seed([
             {"id": 101, "title": "Normal", "url": "https://n.com",
@@ -7809,6 +7820,7 @@ class TestRelease:
         "popup.js",
         "i18n.js",
         "view.html",
+        "search-focus.js",
         "view.js",
         "theme.css",
         "oauth-callback.html",
@@ -20642,6 +20654,38 @@ class TestQuickSearch:
         # the global handler must not double-process a focused editable field
         assert self._search_value() == ""
 
+    def test_letter_flashes_overlay_when_search_focused(self):
+        # Регрессия жалобы 2026.12.15: автофокус ставит курсор в строку поиска —
+        # буквы печатаются нативно, но вспышка в центре умирала (isEditable-гард
+        # возвращался ДО ветки быстрого поиска). Теперь вспышка обязательна.
+        load_view(self.page, tabs=self.TABS, quick_search=True)
+        self.page.evaluate("document.getElementById('search').focus()")
+        self._key("п")
+        assert self._overlay_letter() == "п"
+        # обработчик НЕ дописывает букву в поле (нативный ввод) и не preventDefault'ит
+        assert self._search_value() == ""
+
+    def test_overlay_restarts_on_each_letter_when_focused(self):
+        load_view(self.page, tabs=self.TABS, quick_search=True)
+        self.page.evaluate("document.getElementById('search').focus()")
+        self._key("п")
+        self._key("т")
+        assert self._overlay_letter() == "т"
+
+    def test_no_flash_when_quick_search_off_even_focused(self):
+        load_view(self.page, tabs=self.TABS)  # быстрый поиск выключен
+        self.page.evaluate("document.getElementById('search').focus()")
+        self._key("п")
+        assert self._overlay_letter() == ""
+        assert self._search_value() == ""
+
+    def test_digit_no_flash_when_focused(self):
+        load_view(self.page, tabs=self.TABS, quick_search=True)
+        self.page.evaluate("document.getElementById('search').focus()")
+        self._key("5")
+        assert self._overlay_letter() == ""
+        assert self._search_value() == ""
+
     def test_letter_ignored_when_modal_open(self):
         load_view(self.page, tabs=self.TABS, quick_search=True)
         self._open_settings()
@@ -20686,6 +20730,166 @@ class TestQuickSearchFocus:
         assert self.page.evaluate("document.activeElement.id") == "settings-btn"
         self.page.evaluate("grabPageFocus(true)")
         assert self.page.evaluate("document.activeElement.tagName") == "BODY"
+
+
+# ==========================================
+#  Автофокус в поиск (blattam-search-focus): после «+»/Ctrl+T курсор сразу
+#  в строке поиска. Обход омнибокс-фокуса Chrome — self-редирект с маркером
+#  ?sf=1 (boot-скрипт search-focus.js в head) + фокус #search в view.js.
+#  Харнес о about:blank: boot тестируется через __sfBoot-хелперы и seam
+#  __sfNavigate; фокус view.js — через фиктивный href (sfMarked/sfAutofocusIfMarked).
+# ==========================================
+class TestSearchFocus:
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    TABS = [{"name": "Питон", "url": "https://python.org"}]
+
+    def _open_settings(self):
+        self.page.evaluate("document.getElementById('settings-btn').click()")
+
+    def _open_pane(self, section):
+        self.page.locator("#settings-modal .settings-nav-item[data-section='" + section + "']").click()
+
+    def _flip_sf_toggle(self):
+        self._open_pane("experimental")
+        self.page.evaluate("""(() => {
+          const t = document.getElementById('sf-toggle');
+          t.click();
+          t.dispatchEvent(new Event('change', {bubbles: true}));
+        })()""")
+
+    def _stub_boot_nav(self):
+        # boot-скрипт на about:blank не редиректит реально — запись цели в лог.
+        # Хвостовой литерал обязателен: completion-value строки не должна быть
+        # функцией — Playwright вызывает её с arg=None и засоряет __sfNavLog
+        # значением None (тот же приём, что '; i18n'/'; loaded' в load_view).
+        self.page.evaluate("window.__sfNavLog = []; window.__sfNavigate = (u) => window.__sfNavLog.push(u); 'sf-stub'")
+
+    def _load_boot(self):
+        self.page.evaluate(load_file("search-focus.js") + "; 'boot'")
+
+    # --- Строка в настройках («Экспериментальное») ---
+
+    def test_toggle_present_after_quick_search(self):
+        load_view(self.page, tabs=self.TABS)
+        self._open_settings()
+        self._open_pane("experimental")
+        keys = json.loads(self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#qs-section .qs-row .qs-t')].map(e => e.dataset.i18n))"))
+        assert keys == ["qs_search", "sf_focus"]
+        assert self.page.evaluate(
+            "[...document.querySelectorAll('#qs-section .qs-t')][1].textContent") == "Автофокус в поиск"
+        assert self.page.evaluate(
+            "[...document.querySelectorAll('#qs-section .qs-s')][1].textContent") == \
+            "После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать"
+        assert not self.page.evaluate("document.getElementById('sf-toggle').checked")
+
+    def test_toggle_writes_storage(self):
+        load_view(self.page, tabs=self.TABS)
+        self._flip_sf_toggle()
+        assert self.page.evaluate("chrome.storage.local._data['blattam-search-focus']") is True
+        self._flip_sf_toggle()
+        assert self.page.evaluate("chrome.storage.local._data['blattam-search-focus']") is False
+
+    def test_toggle_reflects_seeded_storage(self):
+        load_view(self.page, tabs=self.TABS, search_focus=True)
+        self._open_settings()
+        assert self.page.evaluate("document.getElementById('sf-toggle').checked")
+
+    # --- boot-скрипт search-focus.js ---
+
+    def test_boot_marker_helpers(self):
+        load_view(self.page, tabs=self.TABS)
+        self._stub_boot_nav()
+        self._load_boot()
+        d = self.page.evaluate("""(() => {
+          const b = window.__sfBoot;
+          return {
+            marked: b.hasMarker('chrome-extension://abc/view.html?sf=1'),
+            plain: b.hasMarker('chrome-extension://abc/view.html'),
+            url: b.urlWithMarker('chrome-extension://abc/view.html'),
+            urlKeep: b.urlWithMarker('chrome-extension://abc/view.html?a=1'),
+          };
+        })()""")
+        assert d["marked"] is True
+        assert d["plain"] is False
+        assert d["url"] == "chrome-extension://abc/view.html?sf=1"
+        assert d["urlKeep"] == "chrome-extension://abc/view.html?a=1&sf=1"
+
+    def test_boot_no_redirect_when_off(self):
+        load_view(self.page, tabs=self.TABS)  # search_focus не сидирован — off
+        self._stub_boot_nav()
+        self._load_boot()
+        self.page.wait_for_timeout(50)
+        assert self.page.evaluate("window.__sfNavLog") == []
+        assert self.page.url == "about:blank"
+
+    def test_boot_redirect_when_on(self):
+        load_view(self.page, tabs=self.TABS, search_focus=True)
+        self._stub_boot_nav()
+        self._load_boot()
+        self.page.wait_for_timeout(50)
+        log = self.page.evaluate("window.__sfNavLog")
+        assert len(log) == 1
+        assert log[0] == "about:blank?sf=1"  # fallback из «Жёстких правил» — только если сериализация URL иная
+        assert self.page.url == "about:blank"  # seam: реального редиректа в харнесе нет
+
+    # --- фокус view.js на загрузке с маркером ---
+
+    def test_focus_search_when_marked_and_on(self):
+        load_view(self.page, tabs=self.TABS, search_focus=True)
+        ok = self.page.evaluate("sfAutofocusIfMarked('chrome-extension://abc/view.html?sf=1')")
+        assert ok is True
+        assert self.page.evaluate("document.activeElement.id") == "search"
+
+    def test_no_focus_without_marker(self):
+        load_view(self.page, tabs=self.TABS, search_focus=True)
+        ok = self.page.evaluate("sfAutofocusIfMarked('chrome-extension://abc/view.html')")
+        assert ok is False
+        assert self.page.evaluate("document.activeElement.id") != "search"
+
+    def test_no_focus_when_toggle_off(self):
+        load_view(self.page, tabs=self.TABS)  # off — сам по себе маркер не фокусит
+        ok = self.page.evaluate("sfAutofocusIfMarked('chrome-extension://abc/view.html?sf=1')")
+        assert ok is False
+
+    def test_load_path_no_marker_on_plain_load(self):
+        # загрузка харнеса (about:blank) без маркера: автфокус не срабатывает,
+        # storage-колбэк view.js отработал без ошибок
+        load_view(self.page, tabs=self.TABS, search_focus=True)
+        assert self.page.evaluate("sfMarked()") is False
+        assert self.page.evaluate("document.activeElement.id") != "search"
+
+    # --- старый захват фокуса не конфликтует ---
+
+    def test_grab_skipped_when_autofocus_on(self):
+        load_view(self.page, tabs=self.TABS, quick_search=True, search_focus=True)
+        self.page.wait_for_timeout(800)
+        assert self.page.evaluate("window.__qsFocusInitCalls") == 0
+
+    def test_grab_still_runs_when_autofocus_off(self):
+        load_view(self.page, tabs=self.TABS, quick_search=True)
+        self.page.wait_for_timeout(800)
+        assert self.page.evaluate("window.__qsFocusInitCalls") >= 1
+
+    # --- i18n: ключи в обоих словарях + parity ---
+
+    def test_i18n_keys_both_dicts(self):
+        load_view(self.page, tabs=self.TABS)
+        d = self.page.evaluate("""(() => ({
+          ruTitle: I18N.ru.sf_focus,
+          ruSub: I18N.ru.sf_focus_sub,
+          enTitle: I18N.en.sf_focus,
+          enSub: I18N.en.sf_focus_sub,
+          parity: Object.keys(I18N.ru).sort().join('|') === Object.keys(I18N.en).sort().join('|'),
+        }))()""")
+        assert d["ruTitle"] == "Автофокус в поиск"
+        assert d["ruSub"] == "После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать"
+        assert d["enTitle"] == "Autofocus search"
+        assert d["enSub"] == "After + or Ctrl+T the cursor lands right in the search box — ready to type"
+        assert d["parity"] is True
 
 
 class TestRailCenterTerritories:
