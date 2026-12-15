@@ -399,6 +399,7 @@ let dragGhostSlot = null; // ghost-slot: пустая заглушка разм�
 let dragSourceGroupId = null; // id перетаскиваемой группы (reorder шапок внутри пространства)
 let pdLastTouchCard = null; // last card TOUCHED by the cursor (card path): reflow only on touch
 let pdLastTouchAnchor = null; // the anchor returned at that touch (frozen while the cursor stays inside the card; gap/sticky anchors must not poison it)
+let pdAnchorFromZone = false; // provenance of the current freeze stamp: true = stamped by a VERTICAL-ZONE commitOwner (волна 15.12.2026 «сверху призрак справа»); the row-zone touch-rule HIT applies its fresh-side check ONLY to zone stamps — row-zone stamps keep the 14.12 owner-only freeze (anti-churn mid-FLIP)
 // VISIT CONTINUITY (user report 14.12.2026 — oscillation between an adjacent
 // tab pair «died»: the stale freeze blocked the fresh side recomputation
 // after the FLIP reflow moved the territory under the cursor): the card
@@ -2598,9 +2599,20 @@ function layoutRect(el) {
 // (midpoint split, horizontally within a row and vertically across
 // row/section borders). Cursor inside a territory -> that card becomes the
 // OWNER and starts moving (FLIP slide): the ghost takes the owner's old
-// cell, the owner slides to where the drag came from. Approach side maps to
-// the ghost side: left/above -> 'after' (owner slides earlier in the DOM),
-// right/below -> 'before' (owner slides later). The anchor is FROZEN while
+// cell, the owner slides to where the drag came from. UNIFIED SIDE RULE
+// (волна 15.12.2026 «сверху призрак справа»): ВЕРТИКАЛЬНЫЕ x-aware зоны
+// (обе половины между секциями, обе половины row-gap, шапная полоса над
+// первой строкой, хвостовая полоса) ВСЕГДА коммитят сторону 'before'
+// наведённой карточки — призрак занимает её клетку; направление подхода
+// больше не выбирает сторону (старое отображение approach side -> ghost
+// side: left/above -> 'after', right/below -> 'before' ставило призрак на
+// клетку ПРАВО наведённой карточки при подходе сверху). Горизонтальные
+// правила row-зоны сохраняют своё отображение стороны (левее строки ->
+// 'after' первой карточки; клетка вне rect -> сторона подхода 'after'/
+// 'before'; вход в rect -> свежая DOM-сторона — см. touch rule ниже:
+// side-check applies ONLY to zone-stamped anchors (pdAnchorFromZone);
+// row-stamped anchors keep the 14.12 owner-only freeze (anti-churn).
+// The anchor is FROZEN while
 // the cursor stays in the same owner's territory (pdLastTouchCard) AND the
 // PREVIOUS event also resolved to that card (visit continuity); reflow
 // happens only at territory borders (gap midpoints, row/section midpoints).
@@ -2722,15 +2734,20 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
   // owner (e.g. into the ghost|owner gap's far half) flips the approach side
   // and re-commits. The vertical zones (default flip=false) freeze on the
   // owner alone (freeze по территории).
-  const commitOwner = (owner, side, flip) => {
+  const commitOwner = (owner, side, flip, fromZone) => {
     // VISIT CONTINUITY: this event resolved to the owner — stamp it for
     // the next event; the HIT below requires the PREVIOUS event to have
-    // resolved to the same owner as well.
+    // resolved to the same owner as well. fromZone (волна 15.12.2026):
+    // the four VERTICAL-ZONE sites pass true — a fresh commit stamps
+    // pdAnchorFromZone (the stamp's provenance); a HIT keeps the existing
+    // stamp's provenance unchanged. The row-zone touch-rule HIT applies
+    // its fresh-side check ONLY to zone-stamped anchors.
     pdPrevResolvedCard = owner;
     if (pdLastTouchCard === owner && prevResolved === owner &&
         (!flip || (pdLastTouchAnchor && pdLastTouchAnchor.side === side)))
       return pdLastTouchAnchor;
     pdLastTouchCard = owner;
+    pdAnchorFromZone = !!fromZone;
     const anchor = { el: owner, side };
     pdLastTouchAnchor = anchor;
     return anchor;
@@ -2738,7 +2755,11 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
   // Between-section zone (from the upper section S's last row bottom to the
   // lower section N's first row top, N's header included): midpoint split.
   // N without visible cards — the whole zone belongs to S's tail.
-  // Spans only by CARDS (the ghost column is irrelevant for vertical zones).
+  // ALL vertical x-aware zones tile a row INCLUDING the ghost slot: an anchor
+  // commit inserts the ghost into the row and reflows the cards, so card-only
+  // tiling would tile SHIFTED rects on the next event at the same x (ownerOf
+  // miss -> fallback jump + oscillation). The ghost's cell is a sticky rest
+  // (stickyGhostAnchor) — mirrors the row zone.
   // Tail: the nearest section ABOVE with visible rows — a run of empty
   // (collapsed) sections between them is all that upper section's tail
   // territory; no such section — legacy.
@@ -2748,8 +2769,15 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
         : (S.topEl ? layoutRect(S.topEl).bottom : lr.top);
       const M = (sLast + N.rows[0].top) / 2;
       if (clientY > M) {
-        const owner = ownerOf(N.rows[0].cards, clientX);
-        if (owner) return commitOwner(owner, 'after'); // approach from above
+        // Tile the row INCLUDING the ghost slot (reflow feedback: an anchor
+        // commit inserts the ghost + shifts the cards); the ghost's cell is
+        // a sticky rest — mirrors the row zone.
+        const owner = ownerOf(N.rows[0].items.map(it => it.el), clientX);
+        if (ghost && owner === ghost) return stickyGhostAnchor();
+        // UNIFIED side rule: 'before' the hovered card — the ghost takes
+        // its cell; the approach direction (here: from above) no longer
+        // selects the side.
+        if (owner) return commitOwner(owner, 'before', false, true);
         return legacy();
       }
     }
@@ -2761,11 +2789,22 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
     if (!up || !up.rows.length) return legacy();
     const row = up.rows[up.rows.length - 1];
     // The band below a section's last row is that section's TAIL territory:
-    // the owner is the last card of the last row (the section end), NOT the
-    // nearest-by-x card — a band point far from the last card still anchors
-    // before it (approach from below -> side 'before').
-    const owner = row.cards[row.cards.length - 1];
-    if (owner) return commitOwner(owner, 'before'); // approach from below
+    // x-aware tiling of the LAST ROW (ownerOf spans [first item's left ..
+    // list right edge] by midpoints — same rule as the row-gap zone): the
+    // owner is the last-row item under clientX, so a band point at the start
+    // of the row anchors before THAT card, not always before the last one.
+    // Tile the row INCLUDING the ghost slot (reflow feedback: an anchor
+    // commit inserts the ghost + shifts the cards); the ghost's cell is a
+    // sticky rest — mirrors the row zone.
+    // x outside the row span -> null -> fallback = last card (section end,
+    // the pre-fix behavior — pinned by TestTailBandXAware). Side stays
+    // 'before' — this band WAS the reference semantics (the ghost takes
+    // the hovered card's cell); the unified side rule brought the other
+    // three vertical zones to the same side.
+    const owner = ownerOf(row.items.map(it => it.el), clientX);
+    if (ghost && owner === ghost) return stickyGhostAnchor();
+    const cardOwner = owner || row.cards[row.cards.length - 1];
+    if (cardOwner) return commitOwner(cardOwner, 'before', false, true); // approach from below
     return legacy();
   };
   for (let si = 0; si < sections.length; si++) {
@@ -2783,8 +2822,15 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
     if (clientY < firstRowTop) {
       // Header-row zone above the first row.
       if (si === 0) {
-        const owner = ownerOf(rows[0].cards, clientX);
-        if (owner) return commitOwner(owner, 'after'); // approach from above
+        // Tile the first row INCLUDING the ghost slot (reflow feedback: an
+        // anchor commit inserts the ghost + shifts the cards); the ghost's
+        // cell is a sticky rest — mirrors the row zone.
+        const owner = ownerOf(rows[0].items.map(it => it.el), clientX);
+        if (ghost && owner === ghost) return stickyGhostAnchor();
+        // UNIFIED side rule: 'before' the hovered card — the ghost takes
+        // its cell; the approach direction (here: from above) no longer
+        // selects the side.
+        if (owner) return commitOwner(owner, 'before', false, true);
         return legacy();
       }
       return betweenSections(sections[si - 1], s, sections);
@@ -2794,11 +2840,18 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
       const prev = ri > 0 ? rows[ri - 1] : null;
       if (prev && clientY >= prev.bottom && clientY < row.top) {
         // Row-gap zone (same section): midpoint split — above M the owner is
-        // the upper row's card (approach from below), below M the lower row's.
+        // the upper row's card, below M the lower row's (the M split decides
+        // WHICH row's card is the owner; it no longer decides the side).
+        // Tile the picked row INCLUDING the ghost slot (reflow feedback: an
+        // anchor commit inserts the ghost + shifts the cards); the ghost's
+        // cell is a sticky rest — mirrors the row zone.
         const M = (prev.bottom + row.top) / 2;
         const pick = clientY >= M ? row : prev;
-        const owner = ownerOf(pick.cards, clientX);
-        if (owner) return commitOwner(owner, clientY >= M ? 'after' : 'before');
+        const owner = ownerOf(pick.items.map(it => it.el), clientX);
+        if (ghost && owner === ghost) return stickyGhostAnchor();
+        // UNIFIED side rule: 'before' for BOTH halves — the ghost takes the
+        // hovered card's cell; the approach direction no longer selects it.
+        if (owner) return commitOwner(owner, 'before', false, true);
         return legacy();
       }
       if (clientY < row.top || clientY > row.bottom) continue;
@@ -2844,16 +2897,39 @@ function cursorCardAnchorResolve(clientX, clientY, prevResolved) {
           if (below) return { el: header, side: 'after' };
           return { el: cards[gi - 1], side: 'after' };
         }
-        if (pdLastTouchCard === card && prevResolved === card) return pdLastTouchAnchor;
-        pdLastTouchCard = card;
+        // FRESH DOM side: the ghost's position vs the card RIGHT NOW —
+        // 'after' when the ghost is before the card (the swap then puts the
+        // ghost on the card's cell), 'before' otherwise. Computed once,
+        // used by the HIT check and the fresh commit below (same formula
+        // as before — only the HIT gained the consistency requirement).
         const g = dragGhostSlot;
-        let anchor;
+        let freshSide;
         if (g && g.isConnected) {
           const ghostBefore = g.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING;
-          anchor = { el: card, side: ghostBefore ? 'after' : 'before' };
+          freshSide = ghostBefore ? 'after' : 'before';
         } else {
-          anchor = { el: card, side: 'before' }; // no ghost yet (deferred creation)
+          freshSide = 'before'; // no ghost yet (deferred creation)
         }
+        // Freeze HIT + ZONE-STAMP SIDE CHECK (волна 15.12.2026 «сверху
+        // призрак справа» — гейт-решение, вариант 2): the 14.12 owner-only
+        // HIT is RETAINED for stamps created by the row zone's own commits
+        // (anti-churn mid-FLIP / card-chasing — «якорь заморожен внутри
+        // карточки»). A stamp created by a VERTICAL-ZONE commitOwner
+        // (pdAnchorFromZone) additionally requires SIDE CONSISTENCY: a zone
+        // commit can leave the ghost a cell away from this card (the user's
+        // descent symptom); when the fresh side differs, the fresh commit
+        // below swaps the ghost onto the card's cell instead of freezing
+        // the stale zone anchor. Consecutive events with unchanged
+        // geometry produce the same freshSide -> HIT; the sticky path
+        // (owner===ghost) and the cell-outside-rect commitOwner(..., true)
+        // path are untouched.
+        if (pdLastTouchCard === card && prevResolved === card &&
+            (!pdAnchorFromZone ||
+             (pdLastTouchAnchor && pdLastTouchAnchor.side === freshSide)))
+          return pdLastTouchAnchor;
+        pdLastTouchCard = card;
+        pdAnchorFromZone = false;
+        const anchor = { el: card, side: freshSide };
         pdLastTouchAnchor = anchor;
         return anchor;
       }
@@ -3204,6 +3280,7 @@ function beginCardDrag(tab, cardEl, sync) {
   dragSourceCardEl = cardEl;
   pdLastTouchCard = null; // fresh drag — no card touched yet
   pdLastTouchAnchor = null;
+  pdAnchorFromZone = false;
   dragOverTarget = null; // свежий драг — целевой dragover ещё не приходил
   dragOverTargetXY = null;
   // Вооружаем подавление ложного клика по шапке уже на dragstart: реальный
@@ -3266,6 +3343,7 @@ function endCardDrag(cardEl) {
   dragSourceCardEl = null;
   pdLastTouchCard = null;
   pdLastTouchAnchor = null;
+  pdAnchorFromZone = false;
   dragCardSize = null;
   dragBatchUrls = null;
   dragOverTarget = null; // не держим ссылку на DOM-узел после драга
@@ -5232,6 +5310,7 @@ function onBtDragEnd() {
   removeGhostSlot(); // центральная заглушка (рейка → центр)
   restoreWrapHiddenCard(); // временно скрытая «row-full» карточка — вернуть
   pdLastTouchCard = null;
+  pdAnchorFromZone = false;
   pdLastTouchAnchor = null;
   if (src && browserTabsList) {
     // Источник мог уже перерисоваться (onChanged) — восстановим видимость по id
@@ -5558,6 +5637,7 @@ function btlAfterCommit(p) {
   removeGhostSlot();
   restoreWrapHiddenCard(); // временно скрытая «row-full» карточка — вернуть
   pdLastTouchCard = null;
+  pdAnchorFromZone = false;
   pdLastTouchAnchor = null;
   if (dragBrowserTabGhost && dragBrowserTabGhost.isConnected) dragBrowserTabGhost.remove();
   dragBrowserTabGhost = null;
@@ -5584,6 +5664,7 @@ function btlCancelState(p) {
   removeGhostSlot(); // центральная заглушка (рейка → центр) при отмене
   restoreWrapHiddenCard(); // временно скрытая «row-full» карточка — вернуть
   pdLastTouchCard = null;
+  pdAnchorFromZone = false;
   pdLastTouchAnchor = null;
   if (p && p.item && p.item.isConnected) p.item.style.display = '';
   renderBrowserTabs();
@@ -5856,6 +5937,7 @@ function btlOnMove(e) {
     btl.lastAnchor = null;
     pdLastTouchCard = null;   // fresh drag — no card touched yet (territory freeze state)
     pdLastTouchAnchor = null;
+    pdAnchorFromZone = false;
     // Вооружено: курсор grabbing на body и на элементе
     document.body.style.cursor = 'grabbing';
     if (item.isConnected) item.style.cursor = 'grabbing';

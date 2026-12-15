@@ -9405,9 +9405,12 @@ class TestDragSourceRowHold:
 
     def test_ghost_visible_over_tail_territory_row_held(self):
         # TERRITORIES: зона НИЖЕ последней строки g1 (над шапкой g2) —
-        # ХВОСТ территории g1 (верхняя половина межсекционного зазора):
-        # заглушка ВИДИМА (не прячется), встает перед T6 (подход снизу →
-        # side 'before') и сама держит строку (холдер не нужен); g2 не сдвинулся.
+        # ХВОСТ территории g1 (верхняя половина межсекционного зазора),
+        # хвост x-aware: T1 схвачен (скрыт), строка g1 перестроилась в
+        # [T2..T6] (одна строка), x=центр списка -> owner последней строки
+        # T4 (ownerOf-тайлинг): заглушка ВИДИМА, встает перед T4 (подход
+        # снизу -> side 'before'); g2 не сдвинулся. (До 15.12.2026 хвост
+        # якорился на последнюю карточку всегда -> перед T6.)
         self._load(self.G2, self._g1_tabs(6) + self._g2_tabs(2))
         pre = self._state()
         u1 = self._rect("U1")
@@ -9437,7 +9440,7 @@ class TestDragSourceRowHold:
         })()"""))
         assert d["ghostHidden"] is False, d
         assert d["keepers"] == 0, d
-        assert d2["ghostPrev"] == "T5" and d2["ghostNext"] == "T6", d2
+        assert d2["ghostPrev"] == "T3" and d2["ghostNext"] == "T4", d2
         assert abs(d["gbar2Top"] - pre["gbar2Top"]) < 2, (pre["gbar2Top"], d["gbar2Top"])
         self._end_drag()
         assert self._state()["keepers"] == 0
@@ -10558,31 +10561,31 @@ class TestGhostOverGroupEmptyArea:
 
     def test_drop_in_above_zone_commits(self):
         # (6) дроп в зоне ВЫШЕ первой строки (территория первой строки,
-        # owner A3 по span, подход сверху -> 'after') — КОММИТ: L1 встаёт
-        # после A3 и получает groupId gA
+        # owner A3 по span, unified side rule -> 'before') — КОММИТ: L1
+        # встаёт ПЕРЕД A3 и получает groupId gA
         tabs = self._tabs10() + [{"name": "L1", "url": "https://l1.com", "spaceId": "sp1"}]
         self._load(tabs, self.G10)
         self._start_drag("L1")
         pt = self._point("gA", "above")
         self._over_point(*pt)
         d = self._ghost()
-        assert d["hidden"] is False and d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["hidden"] is False and d["prevName"] == "A2" and d["nextName"] == "A3", d
         self._drop_point(*pt)
         self._end_drag()
         names = json.loads(self.page.evaluate("""(async () => {
           const d = await chrome.storage.get('blattam-tabs');
           return JSON.stringify(d['blattam-tabs'].map(t => [t.name, t.groupId || null]));
         })()"""))
-        assert names == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"], ["L1", "gA"],
+        assert names == [["A1", "gA"], ["A2", "gA"], ["L1", "gA"], ["A3", "gA"],
                           ["A4", "gA"], ["A5", "gA"], ["A6", "gA"], ["A7", "gA"],
                           ["A8", "gA"], ["A9", "gA"], ["A10", "gA"]], names
 
     def test_single_card_group_both_zones_visible(self):
         # (7) группа из ОДНОЙ карточки (S1, первая секция): обе пустые зоны
         # (выше/ниже её единственной строки) — территории S1: заглушка
-        # ВИДИМАЯ (выше — после S1, подход сверху; ниже — midpoint-расщепление
-        # зоны между gS и gA: выше M — хвост gS, owner S1 — якорь заморожен:
-        # заглушка остаётся после S1)
+        # ВИДИМАЯ (выше — ПЕРЕД S1, unified side rule 'before'; ниже —
+        # midpoint-расщепление зоны между gS и gA: выше M — хвост gS,
+        # owner S1 — якорь заморожен: заглушка остаётся перед S1)
         tabs = [{"name": "S1", "url": "https://s1.com", "spaceId": "sp1", "groupId": "gS"},
                 {"name": "A1", "url": "https://a1.com", "spaceId": "sp1", "groupId": "gA"},
                 {"name": "A2", "url": "https://a2.com", "spaceId": "sp1", "groupId": "gA"}]
@@ -10594,13 +10597,14 @@ class TestGhostOverGroupEmptyArea:
         self._over_point(*pt)
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
-        assert d["prevName"] == "S1" and d["nextName"] is None, d
+        assert d["prevName"] is None and d["nextName"] == "S1", d
         pt = self._point("gS", "below")
         self._over_point(*pt)
         d = self._ghost()
         assert d["hidden"] is False, d
-        # freeze по территории S1: заглушка остаётся после S1 (без рефлоу)
-        assert d["prevName"] == "S1" and d["nextName"] is None, d
+        # freeze по территории S1: тот же замороженный якорь — заглушка
+        # остаётся перед S1 (без рефлоу)
+        assert d["prevName"] is None and d["nextName"] == "S1", d
         self._end_drag()
 
     def test_dragend_after_hidden_no_leftovers(self):
@@ -15906,7 +15910,8 @@ class TestDragEmptyBandHome:
     def test_ghost_visible_above_first_row_group(self):
         # (A) группа из 7 карточек (2 строки): курсор в зоне ВЫШЕ первой
         # строки (между .gbar и первой строкой) — ТЕРРИТОРИЯ первой строки:
-        # заглушка видима в её полосе (owner по span, подход сверху -> 'after')
+        # заглушка видима в её полосе (owner по span, unified side rule ->
+        # 'before': клетка A3 под курсором)
         self._load()
         self._start_drag("A5")
         a1 = self.page.evaluate("(() => window.__cards['A1'].getBoundingClientRect().top)()")
@@ -15914,7 +15919,7 @@ class TestDragEmptyBandHome:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert a1 - 1 <= d["top"] <= a1 + 1, (d, a1)  # в полосе первой строки
-        assert d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["prevName"] == "A2" and d["nextName"] == "A3", d
         self._end_drag()
 
     def test_ghost_visible_below_last_row_before_next_gbar(self):
@@ -15933,7 +15938,8 @@ class TestDragEmptyBandHome:
 
     def test_ghost_visible_inter_row_gap(self):
         # (C) курсор в НИЖНЕЙ половине row-gap (ниже midpoint): территория
-        # нижней строки — заглушка видима в её полосе (подход сверху -> 'after')
+        # нижней строки — заглушка видима в её полосе (unified side rule ->
+        # 'before': клетка owner'а A7 под курсором)
         self._load()
         self._start_drag("A5")
         a6 = self.page.evaluate("(() => window.__cards['A6'].getBoundingClientRect().top)()")
@@ -15943,13 +15949,14 @@ class TestDragEmptyBandHome:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert a6 - 1 <= d["top"] <= a6 + 1, (d, a6)  # в полосе нижней строки
-        assert d["prevName"] == "A7" and d["nextName"] is None, d  # конец секции
+        assert d["prevName"] == "A6" and d["nextName"] == "A7", d
         self._end_drag()
 
     def test_ghost_visible_loose_band_above_first_row(self):
         # (A) негрупповая секция: зона МЕЖДУ .loose-label и первой строкой —
         # территория первой строки loose (ниже midpoint зоны: у gZ-секции
-        # нет карточек): заглушка видима в полосе (подход сверху -> 'after')
+        # нет карточек): заглушка видима в полосе (unified side rule ->
+        # 'before': клетка owner'а L2 под курсором)
         self._load()
         self._start_drag("A3")
         l1 = self.page.evaluate("(() => window.__cards['L1'].getBoundingClientRect().top)()")
@@ -15957,7 +15964,7 @@ class TestDragEmptyBandHome:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert l1 - 1 <= d["top"] <= l1 + 1, (d, l1)  # в полосе первой строки loose
-        assert d["prevName"] == "L2" and d["nextName"] is None, d  # конец списка
+        assert d["prevName"] == "L1" and d["nextName"] == "L2", d
         self._end_drag()
 
     def test_ghost_hidden_loose_band_below_last_row(self):
@@ -15971,16 +15978,16 @@ class TestDragEmptyBandHome:
         self._end_drag()
 
     def test_release_above_first_row_commits(self):
-        # дроп в зоне ВЫШЕ первой строки (территория owner A3, подход сверху
-        # -> 'after') — КОММИТ в слот заглушки: A5 встаёт после A3, groupId
-        # не меняется, без следов
+        # дроп в зоне ВЫШЕ первой строки (территория owner A3, unified side
+        # rule -> 'before') — КОММИТ в слот заглушки: A5 встаёт ПЕРЕД A3,
+        # groupId не меняется, без следов
         self._load()
         self._start_drag("A5")
         self._over_point(*self._band_point("above", "gA"))
         self._drop_point(*self._band_point("above", "gA"))
         self._end_drag()
-        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"],
-                                        ["A5", "gA"], ["A4", "gA"], ["A6", "gA"],
+        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A5", "gA"],
+                                        ["A3", "gA"], ["A4", "gA"], ["A6", "gA"],
                                         ["A7", "gA"], ["Z1", "gZ"], ["L1", None],
                                         ["L2", None]], self._names_groups()
         # после коммита view перерисовывается: старый элемент исходника
@@ -15990,8 +15997,8 @@ class TestDragEmptyBandHome:
 
     def test_release_inter_row_gap_commits(self):
         # дроп в НИЖНЕЙ половине зазора между строками (территория нижней
-        # строки, owner A7, подход сверху -> 'after') — КОММИТ: A5 встаёт в
-        # хвост секции (после A7), без следов
+        # строки, owner A7, unified side rule -> 'before') — КОММИТ: A5
+        # встаёт в клетку A7 (между A6 и A7), без следов
         self._load()
         self._start_drag("A5")
         pt = self._band_point("gap", "gA", half="below")
@@ -15999,8 +16006,8 @@ class TestDragEmptyBandHome:
         self._drop_point(*pt)
         self._end_drag()
         assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"],
-                                        ["A4", "gA"], ["A6", "gA"], ["A7", "gA"],
-                                        ["A5", "gA"], ["Z1", "gZ"], ["L1", None],
+                                        ["A4", "gA"], ["A6", "gA"], ["A5", "gA"],
+                                        ["A7", "gA"], ["Z1", "gZ"], ["L1", None],
                                         ["L2", None]], self._names_groups()
         lo = self._leftovers()
         assert lo["slots"] == 0 and lo["keepers"] == 0, lo
@@ -16038,15 +16045,14 @@ class TestDragEmptyBandHome:
 
     def test_cursor_back_to_row_ghost_visible(self):
         # из состояния «заглушка в зазоре между строками» (территория нижней
-        # строки: заглушка после A7, видима) курсор возвращается в строку
-        # карточек (на A7) — заглушка видима, якорь заморожен на территории
-        # A7 (без рефлоу)
+        # строки: unified side rule 'before' — заглушка [A6|A7], видима)
+        # курсор возвращается в строку карточек (на A7) — заглушка видима
         self._load()
         self._start_drag("A5")
         self._over_point(*self._band_point("gap", "gA", half="below"))
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
-        assert d["prevName"] == "A7" and d["nextName"] is None, d
+        assert d["prevName"] == "A6" and d["nextName"] == "A7", d
         c7 = self.page.evaluate("""(() => {
           const r = window.__cards['A7'].getBoundingClientRect();
           return [r.left + r.width * 0.25, r.top + r.height * 0.5];
@@ -16054,7 +16060,9 @@ class TestDragEmptyBandHome:
         self._over_point(*c7)
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
-        # freeze по территории A7: заглушка остаётся после A7 (без рефлоу)
+        # side-check zone-штампа: свежая сторона 'after' != замороженной
+        # 'before' -> свежий коммит 'after': заглушка после A7 (её клетка
+        # под курсором)
         assert d["prevName"] == "A7" and d["nextName"] is None, d
         self._end_drag()
 
@@ -16400,7 +16408,8 @@ class TestDragBandHeaderRowBottom:
     def test_ghost_visible_gbar_row_right_of_pill(self):
         # курсор в ПУСТОЙ части шапковой строки развёрнутой группы (справа
         # от компактной пилюли .gA) — территория первой строки: заглушка
-        # видима в её полосе (owner по span A3, подход сверху -> 'after')
+        # видима в её полосе (owner по span A3, unified side rule -> 'before':
+        # клетка A3 под курсором)
         self._load()
         self._start_drag("A5")
         a1 = self.page.evaluate("(() => window.__cards['A1'].getBoundingClientRect().top)()")
@@ -16410,14 +16419,14 @@ class TestDragBandHeaderRowBottom:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert a1 - 1 <= d["top"] <= a1 + 1, (d, a1)  # в полосе первой строки
-        assert d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["prevName"] == "A2" and d["nextName"] == "A3", d
         self._end_drag()
 
     def test_ghost_visible_over_loose_label_row(self):
         # негрупповая секция: курсор в НИЖНЕЙ части зоны над первой строкой
         # loose (строка .loose-label, справа от подписи; ниже midpoint) —
         # территория первой строки loose: заглушка видима в её полосе
-        # (owner L2, подход сверху -> 'after')
+        # (owner L2, unified side rule -> 'before': клетка L2 под курсором)
         self._load()
         self._start_drag("A3")
         l1 = self.page.evaluate("(() => window.__cards['L1'].getBoundingClientRect().top)()")
@@ -16427,7 +16436,7 @@ class TestDragBandHeaderRowBottom:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert l1 - 1 <= d["top"] <= l1 + 1, (d, l1)  # в полосе первой строки loose
-        assert d["prevName"] == "L2" and d["nextName"] is None, d  # конец списка
+        assert d["prevName"] == "L1" and d["nextName"] == "L2", d
         self._end_drag()
 
     def test_ghost_visible_between_groups_band_b(self):
@@ -16492,18 +16501,18 @@ class TestDragBandHeaderRowBottom:
 
     def test_release_over_gbar_row_right_of_pill_commits(self):
         # дроп в пустую часть шапковой строки развёрнутой группы (территория
-        # первой строки, owner A3, подход сверху -> 'after') — КОММИТ: A5
-        # встаёт после A3, groupId не меняется, без следов
+        # первой строки, owner A3, unified side rule -> 'before') — КОММИТ:
+        # A5 встаёт ПЕРЕД A3, groupId не меняется, без следов
         self._load()
         self._start_drag("A5")
         pt = self._gbar_row_terr_point("gA")
         self._over_point(*pt)
         d = self._ghost()
-        assert d["hidden"] is False and d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["hidden"] is False and d["prevName"] == "A2" and d["nextName"] == "A3", d
         self._drop_point(*pt)
         self._end_drag()
-        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"],
-                                        ["A5", "gA"], ["A4", "gA"], ["A6", "gA"],
+        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A5", "gA"],
+                                        ["A3", "gA"], ["A4", "gA"], ["A6", "gA"],
                                         ["A7", "gA"], ["Z1", "gZ"], ["L1", None],
                                         ["L2", None]], self._names_groups()
         lo = self._leftovers()
@@ -16520,20 +16529,20 @@ class TestDragBandHeaderRowBottom:
     def test_release_over_loose_label_row_commits(self):
         # дроп в НИЖНЕЙ части зоны над первой строкой loose (строка
         # .loose-label, ниже midpoint; территория первой строки loose, owner
-        # L2, подход сверху -> 'after') — КОММИТ: L1 встаёт после L2 (конец
-        # списка), groupId null, без следов
+        # L2, unified side rule -> 'before') — КОММИТ: L1 встаёт ПЕРЕД L2,
+        # groupId null, без следов
         self._load()
         self._start_drag("L1")
         pt = self._loose_label_row_terr_point()
         self._over_point(*pt)
         d = self._ghost()
-        assert d["hidden"] is False and d["prevName"] == "L2" and d["nextName"] is None, d
+        assert d["hidden"] is False and d["prevName"] == "L1" and d["nextName"] == "L2", d
         self._drop_point(*pt)
         self._end_drag()
         assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"],
                                         ["A4", "gA"], ["A5", "gA"], ["A6", "gA"],
-                                        ["A7", "gA"], ["Z1", "gZ"], ["L2", None],
-                                        ["L1", None]], self._names_groups()
+                                        ["A7", "gA"], ["Z1", "gZ"], ["L1", None],
+                                        ["L2", None]], self._names_groups()
         lo = self._leftovers()
         assert lo["slots"] == 0 and lo["keepers"] == 0, lo
 
@@ -16594,17 +16603,18 @@ class TestDragBandHeaderRowBottom:
     def test_pointer_over_gbar_row_right_of_pill_visible(self):
         # pointer-путь: move в пустую часть шапковой строки развёрнутой
         # группы (территория первой строки) — .tab-ghost-slot ВИДИМА в
-        # слоте (после A3); release — КОММИТ в слот заглушки (A5 после A3)
+        # слоте (unified side rule 'before': клетка A3 под курсором);
+        # release — КОММИТ в слот заглушки (A5 перед A3)
         self._load()
         self.page.evaluate("window.__srcCard = window.__cards['A5'];")
         self._pointer_move(self._card_center("A5"), self._gbar_row_terr_point("gA"))
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
-        assert d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["prevName"] == "A2" and d["nextName"] == "A3", d
         self.page.mouse.up()
         self.page.wait_for_timeout(400)  # settle завершён
-        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A3", "gA"],
-                                        ["A5", "gA"], ["A4", "gA"], ["A6", "gA"],
+        assert self._names_groups() == [["A1", "gA"], ["A2", "gA"], ["A5", "gA"],
+                                        ["A3", "gA"], ["A4", "gA"], ["A6", "gA"],
                                         ["A7", "gA"], ["Z1", "gZ"], ["L1", None],
                                         ["L2", None]], self._names_groups()
         lo = self._leftovers()
@@ -18333,9 +18343,9 @@ class TestNoMansLandTerritory:
                                          "B1", "B2", "L1", "L2"]
 
     # 5. Шапная строка развёрнутой группы (справа от компактной пилюли) —
-    #    территория первой строки: заглушка видима в полосе первой строки
-    #    (после owner по span, подход сверху -> side 'after'); drop — вкладка
-    #    уходит В группу, порядок — после owner.
+    #    территория первой строки: заглушка видима в клетке owner'а по span
+    #    (unified side rule 'before'); drop — вкладка уходит В группу,
+    #    порядок — ПЕРЕД owner.
     def test_header_row_expanded_group_ghost_in_first_row_drop_into_group(self):
         self._load()
         self._start_drag("B2")
@@ -18348,16 +18358,17 @@ class TestNoMansLandTerritory:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert a1["top"] - 1 <= d["top"] <= a1["top"] + 1, (d, a1["top"])  # в полосе первой строки
-        assert d["prevName"] == "A3" and d["nextName"] == "A4", d
+        assert d["prevName"] == "A2" and d["nextName"] == "A3", d
         self._drop_point(x, y)
         self._end_drag()
         assert self._group_of("B2") == "gA"
-        assert self._storage_order() == ["A1", "A2", "A3", "B2", "A4", "A5", "A6", "A7",
+        assert self._storage_order() == ["A1", "A2", "B2", "A3", "A4", "A5", "A6", "A7",
                                          "B1", "L1", "L2"]
 
     # 6. Шапная строка loose-секции (.loose-label) — территория первой
-    #    строки loose: заглушка видима после owner по span; drop — groupId
-    #    становится null, порядок — после owner.
+    #    строки loose: заглушка видима в клетке owner'а по span (unified
+    #    side rule 'before'); drop — groupId становится null, порядок —
+    #    ПЕРЕД owner.
     def test_header_row_loose_label_ghost_in_first_row_drop_loose(self):
         self._load()
         self._start_drag("B2")
@@ -18370,12 +18381,12 @@ class TestNoMansLandTerritory:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert l1["top"] - 1 <= d["top"] <= l1["top"] + 1, (d, l1["top"])
-        assert d["prevName"] == "L2" and d["nextName"] is None, d  # конец списка
+        assert d["prevName"] == "L1" and d["nextName"] == "L2", d
         self._drop_point(x, y)
         self._end_drag()
         assert self._group_of("B2") is None
         assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "A6", "A7",
-                                         "B1", "L1", "L2", "B2"]
+                                         "B1", "L1", "B2", "L2"]
 
     # 7. Межсекционный зазор ВЫШЕ midpoints: заглушка в хвосте верхней
     #    секции (перед owner последней строки, подход снизу -> 'before');
@@ -18405,8 +18416,8 @@ class TestNoMansLandTerritory:
                                          "B2", "L1", "L2"]
 
     # 8. Межсекционный зазор НИЖЕ midpoints: заглушка в первой строке нижней
-    #    секции (после owner, подход сверху -> 'after'); drop — начало нижней
-    #    секции (groupId нижней).
+    #    секции (unified side rule 'before': клетка owner'а под курсором);
+    #    drop — начало нижней секции (groupId нижней).
     def test_intersection_gap_below_midpoint_start_of_lower_section(self):
         self._load()
         self._start_drag("A7")
@@ -18420,16 +18431,17 @@ class TestNoMansLandTerritory:
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
         assert b1["top"] - 1 <= d["top"] <= b1["top"] + 1, (d, b1["top"])  # полоса первой строки gB
-        assert d["prevName"] == "B1" and d["nextName"] == "B2", d
+        assert d["prevName"] is None and d["nextName"] == "B1", d
         self._drop_point(x, y)
         self._end_drag()
         assert self._group_of("A7") == "gB"
-        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "A7",
-                                         "B2", "L1", "L2"]
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "A6", "A7",
+                                         "B1", "B2", "L1", "L2"]
 
-    # 9. Row-gap внутри секции: выше M — заглушка в полосе верхней строки
-    #    (перед owner, подход снизу -> 'before'); ниже M — в полосе нижней
-    #    (после owner, подход сверху -> 'after').
+    # 9. Row-gap внутри секции: обе половины коммитят 'before' (unified side
+    #    rule); M-split выбирает строку owner'а. Выше M — заглушка в полосе
+    #    верхней строки (перед owner); ниже M — слот 'before' A6 влезает в
+    #    НЕполную row1 (A1 — скрытый исходник): конец первой строки.
     def test_row_gap_split_by_midpoint(self):
         self._load()
         self._start_drag("A7")  # A7 из второй строки: строка 2 = [A6]
@@ -18447,6 +18459,7 @@ class TestNoMansLandTerritory:
         self._end_drag()
         self._start_drag("A1")  # свежий драг: A1 из первой строки
         a3 = self._card("A3")
+        a5 = self._card("A5")
         a6 = self._card("A6")
         M = (a3["bottom"] + a6["top"]) / 2
         y_below = (M + a6["top"]) / 2
@@ -18455,8 +18468,10 @@ class TestNoMansLandTerritory:
         self._over_point(x, y_below)
         d = self._ghost()
         assert d["exists"] is True and d["hidden"] is False, d
-        assert a6["top"] - 1 <= d["top"] <= a6["top"] + 1, (d, a6["top"])  # нижняя строка
-        assert d["prevName"] == "A6" and d["nextName"] == "A7", d
+        # слот 'before' A6 влезает в НЕполную row1 (A1 скрыт как исходник) —
+        # конец первой строки, не полоса нижней
+        assert a5["top"] - 1 <= d["top"] <= a5["top"] + 1, (d, a5["top"])  # конец row1
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
         self._end_drag()
 
     # 10. Над СВЁРНУТОЙ группой (между последней строкой верхней секции и
@@ -18540,16 +18555,18 @@ class TestNoMansLandTerritory:
             self._over_point(a1["left"] + 10, gbar_a["top"] - 4)
             d = self._ghost()
             assert d["hidden"] is False and d["nextName"] == "A1", (theme, "a", d)
-            # (b) шапная строка gA — видима в первой строке
+            # (b) шапная строка gA — видима в первой строке (unified side
+            # rule 'before': клетка owner'а A3)
             a1, a3 = self._card("A1"), self._card("A3")
             self._over_point(a3["left"] + a3["width"] / 2, gbar_a["top"] + (a1["top"] - gbar_a["top"]) / 2)
             d = self._ghost()
-            assert d["hidden"] is False and d["nextName"] == "A4", (theme, "b", d)
-            # (c) левая половина зазора A2-A3 — видима перед A2
+            assert d["hidden"] is False and d["nextName"] == "A3", (theme, "b", d)
+            # (c) левая половина зазора A2-A3 — после (b) в этом span стоит
+            # клетка заглушки (sticky rest): якорь [A2|A3] сохраняется
             a2, a3 = self._card("A2"), self._card("A3")
             self._over_point(a2["right"] + (a3["left"] - a2["right"]) * 0.25, a2["centerY"])
             d = self._ghost()
-            assert d["hidden"] is False and d["nextName"] == "A2", (theme, "c", d)
+            assert d["hidden"] is False and d["nextName"] == "A3", (theme, "c", d)
             # (d) row-gap gA выше M — видима в первой строке
             a3, a6 = self._card("A3"), self._card("A6")
             M = (a3["bottom"] + a6["top"]) / 2
@@ -18575,12 +18592,13 @@ class TestNoMansLandTerritory:
             self._over_point(b1["left"] + b1["width"] / 2, (M + b1["top"]) / 2)
             d = self._ghost()
             assert d["hidden"] is False, (theme, "g", d)
-            # (h) шапная строка loose — видима в её первой строке
+            # (h) шапная строка loose — видима в её первой строке (unified
+            # side rule 'before': клетка owner'а L2)
             label = self._loose_label_rect()
             l1, l2 = self._card("L1"), self._card("L2")
             self._over_point(l2["left"] + l2["width"] / 2, label["top"] + (l1["top"] - label["top"]) / 2)
             d = self._ghost()
-            assert d["hidden"] is False and d["nextName"] is None, (theme, "h", d)
+            assert d["hidden"] is False and d["nextName"] == "L2", (theme, "h", d)
             # (i) низовая полоса — скрыта
             p = self._bottom_point()
             self._over_point(p["x"], p["y"])
@@ -27807,3 +27825,1026 @@ class TestTabIdMigration:
         tabs = read_storage_raw(self.page, "blattam-tabs")
         assert len(tabs) == 1 and tabs[0]["name"] == "L2", tabs
         assert read_storage_raw(self.page, "blattam-trash") == []
+
+class TestTailBandXAware:
+    """Хвост межсекционного зазора x-aware (баг 15.12.2026): зона ниже
+    последней строки S и выше шапки N (верхняя половина до M) — owner =
+    карточка ПОСЛЕДНЕЙ СТРОКИ под x курсора (ownerOf-тайлинг, как row-gap);
+    fallback — последняя карточка. До фикса: всегда перед последней —
+    призрак и дроп на предпоследнем месте при курсоре в начале группы.
+
+    Фикстура: 1 пространство sp1; группа gA (8 карточек A1..A8 — 2 строки
+    при 5 колонках: A1..A5 / A6 A7 A8), группа gB (B1 B2 B3), 2 loose
+    (L1 L2); viewport 1280x800 -> 5 колонок.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    SP = [{"id": "sp1", "name": "Main"}]
+    GROUPS = [{"id": "gA", "name": "A", "spaceId": "sp1", "collapsed": False},
+              {"id": "gB", "name": "B", "spaceId": "sp1", "collapsed": False}]
+
+    def _tabs(self, card_count=8):
+        t = [{"name": "A%d" % i, "url": "https://a%d.com" % i,
+              "spaceId": "sp1", "groupId": "gA"} for i in range(1, card_count + 1)]
+        t += [{"name": "B%d" % i, "url": "https://b%d.com" % i,
+               "spaceId": "sp1", "groupId": "gB"} for i in range(1, 4)]
+        t += [{"name": "L%d" % i, "url": "https://l%d.com" % i,
+               "spaceId": "sp1"} for i in range(1, 3)]
+        return t
+
+    def _load(self, theme=None, collapsed_b=False, card_count=8):
+        groups = [dict(g) for g in self.GROUPS]
+        if collapsed_b:
+            groups[1]["collapsed"] = True
+        load_view(self.page, spaces=self.SP, groups=groups,
+                  tabs=self._tabs(card_count), last_space="sp1", theme=theme)
+        css = load_file("theme.css")
+        html = load_file("view.html")
+        style_block = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate("""(css) => {
+          const s = document.createElement('style');
+          s.textContent = css;
+          document.head.appendChild(s);
+        }""", css + style_block)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.mouse.move(0, 0)
+        self.page.wait_for_timeout(200)
+    def _card(self, name):
+        return self.page.evaluate("""(name) => {
+          const c = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                  width: r.width, centerY: r.top + r.height / 2};
+        }""", name)
+
+    def _start_drag(self, name):
+        self.page.evaluate("""(name) => {
+          const card = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          window.__srcCard = card;
+          const dt = new DataTransfer();
+          window.__dt = dt;
+          card.dispatchEvent(new DragEvent('dragstart', {dataTransfer: dt, bubbles: true, cancelable: true}));
+        }""", name)
+        self.page.wait_for_timeout(50)
+
+    def _over_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('dragover', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _drop_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('drop', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _end_drag(self):
+        self.page.evaluate("""(() => {
+          const card = window.__srcCard;
+          if (card) card.dispatchEvent(new DragEvent('dragend', {bubbles: true, cancelable: true}));
+        })()""")
+    def _ghost(self):
+        return json.loads(self.page.evaluate("""(() => {
+          const slot = document.querySelector('.tab-ghost-slot');
+          const nm = el => el && el.querySelector && el.querySelector('.tab-name')
+            ? el.querySelector('.tab-name').textContent.trim() : null;
+          const r = slot ? slot.getBoundingClientRect() : null;
+          return JSON.stringify({
+            exists: !!slot,
+            hidden: slot ? getComputedStyle(slot).display === 'none' : false,
+            prevName: slot ? nm(slot.previousElementSibling) : null,
+            nextName: slot ? nm(slot.nextElementSibling) : null,
+            top: r ? r.top : null, bottom: r ? r.bottom : null
+          });
+        })()"""))
+
+    def _storage_order(self):
+        return json.loads(self.page.evaluate("""(async () => {
+          const d = await chrome.storage.get('blattam-tabs');
+          return JSON.stringify((d['blattam-tabs'] || []).map(t => t.name));
+        })()"""))
+
+    def _group_of(self, name):
+        return self.page.evaluate("""(async (name) => {
+          const d = await chrome.storage.get('blattam-tabs');
+          const t = (d['blattam-tabs'] || []).find(t => t.name === name);
+          return t ? t.groupId : null;
+        })""", name)
+
+    def _gbar_rect(self, group_id):
+        return self.page.evaluate("""(gid) => {
+          const el = [...document.querySelectorAll('#tabs-list .gbar')]
+            .find(el => el.dataset.groupId === gid);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+        }""", group_id)
+
+    def _tail_y(self, last_row):
+        # Середина между низом последней строки gA (макс. bottom её карточек)
+        # и верхом gbar gB — верхняя половина межсекционного зазора (хвост gA).
+        bottoms = [self._card(n)["bottom"] for n in last_row]
+        gb = self._gbar_rect("gB")
+        return (max(bottoms) + gb["top"]) / 2
+    # 1. Хвост зазора, x = начало последней строки (центр A1 внутри span A6
+    #    [левый край..midpoint с A7]): owner = A6 — заглушка ПЕРЕД A6 (подход
+    #    снизу -> 'before'), НЕ перед последней карточкой. Дроп — коммит в
+    #    хвост gA (B1 перед A6). До фикса: всегда prev=A7 next=A8
+    #    (предпоследнее место строки — симптом юзера).
+    def test_tail_band_x_start_of_last_row(self):
+        self._load()
+        self._start_drag("B1")
+        a1 = self._card("A1")
+        y = self._tail_y(["A6", "A7", "A8"])
+        x = a1["left"] + a1["width"] * 0.5
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        # Рефлоу: заглушка заняла клетку A6 — дроп в НОВОЙ позиции A6
+        # (паттерн TestNoMansLandTerritory#7): x по-прежнему в span'е A6.
+        a6n = self._card("A6")
+        self._drop_point(a6n["left"] + a6n["width"] * 0.5, y)
+        self._end_drag()
+        assert self._group_of("B1") == "gA"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "B1",
+                                         "A6", "A7", "A8", "B2", "B3", "L1", "L2"]
+
+    # 2. Хвост зазора, x = середина списка (центр A3): последняя карточка
+    #    A8 неполной строки тянется до правого края (территориальная
+    #    конвенция) — owner = A8, заглушка prev=A7 next=A8 (как до фикса).
+    #    Дроп — B1 между A7 и A8.
+    def test_tail_band_x_middle_partial_row_last_card_span(self):
+        self._load()
+        self._start_drag("B1")
+        a3 = self._card("A3")
+        y = self._tail_y(["A6", "A7", "A8"])
+        x = a3["left"] + a3["width"] * 0.5
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        # Рефлоу: заглушка заняла клетку A8 — дроп в НОВОЙ позиции A8
+        # (центр последней карточки неполной строки): owner A8, 'before'.
+        a8n = self._card("A8")
+        self._drop_point(a8n["left"] + a8n["width"] * 0.5, y)
+        self._end_drag()
+        assert self._group_of("B1") == "gA"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "A6",
+                                         "A7", "B1", "A8", "B2", "B3", "L1", "L2"]
+
+    # 3. Хвост зазора, x левее span'а последней строки (у левого края
+    #    списка): ownerOf -> null -> fallback на последнюю карточку (как до
+    #    фикса). Заглушка prev=A7 next=A8. Без дропа.
+    def test_tail_band_x_outside_span_falls_back_last_card(self):
+        self._load()
+        self._start_drag("B1")
+        y = self._tail_y(["A6", "A7", "A8"])
+        x = self.page.evaluate("""(() => {
+          const lr = document.getElementById('tabs-list').getBoundingClientRect();
+          return lr.left - 4;  // левее края списка = левее span'а последней строки
+        })()""")
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        self._end_drag()
+    # 4. Над СВЁРНУТОЙ группой (у N нет видимых карточек — вся зона за
+    #    хвостом gA): x = начало последней строки -> owner A6, заглушка
+    #    ПЕРЕД A6 (до фикса: перед A8). Дроп — L1 перед A6, groupId gA.
+    def test_tail_band_above_collapsed_x_start(self):
+        self._load(collapsed_b=True)
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        y = self._tail_y(["A6", "A7", "A8"])
+        x = a1["left"] + a1["width"] * 0.5
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        # Рефлоу: заглушка заняла клетку A6 — дроп в НОВОЙ позиции A6.
+        a6n = self._card("A6")
+        self._drop_point(a6n["left"] + a6n["width"] * 0.5, y)
+        self._end_drag()
+        assert self._group_of("L1") == "gA"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "L1",
+                                         "A6", "A7", "A8", "B1", "B2", "B3", "L2"]
+
+    # 5. Одиночная последняя строка (gA=6: строка 2 = [A6]): span =
+    #    [left..rightEdge] — любой x внутри списка -> owner A6, заглушка
+    #    перед A6 (как до фикса). Дроп — B1 перед A6.
+    def test_tail_band_single_card_last_row_unchanged(self):
+        self._load(card_count=6)
+        self._start_drag("B1")
+        x = self.page.evaluate("""(() => {
+          const lr = document.getElementById('tabs-list').getBoundingClientRect();
+          return (lr.left + lr.right) / 2;
+        })()""")
+        y = self._tail_y(["A6"])
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        self._drop_point(x, y)
+        self._end_drag()
+        assert self._group_of("B1") == "gA"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "B1",
+                                         "A6", "B2", "B3", "L1", "L2"]
+
+class TestVerticalZoneGhostSticky:
+    """Вертикальные x-aware зоны драга: клетка заглушки — sticky rest.
+
+    Баг 15.12.2026 (вертикальный курсор): хватаешь вкладку и водишь
+    курсором вверх/вниз по вкладкам — призрак появляется не в клетке
+    вкладки под курсором, а на клетку вправо/влево, и дрожит туда-сюда
+    на медленном движении. Корень: четыре ВЕРТИКАЛЬНЫЕ x-aware зоны
+    cursorCardAnchorResolve (хвост межсекционного зазора, нижняя
+    половина между секциями, row-gap, зона над первой строкой) тайлили
+    строку по row.cards — БЕЗ слота заглушки. Коммит якоря ВСТАВЛЯЕТ
+    заглушку в строку и сдвигает карточки (FLIP-рефлоу) — следующее
+    событие при том же x тайлит уже смещённые rects: ownerOf промахивается
+    (x левее первой карточки) -> fallback на последнюю карточку -> скачок
+    на клетку-две и осцилляция на каждой паре событий (реальный Chrome
+    dragover ~60 Гц). ROW-зона эту же проблему уже решала: тайлит
+    row.items С заглушкой, клетка заглушки = sticky rest
+    (stickyGhostAnchor — без рефлоу, без штампов). Фикс: все четыре
+    вертикальные зоны тайлят items (с заглушкой) + sticky-ветка до
+    коммита — зеркально row-зоне; fallback хвоста x-вне-span ->
+    последняя карточка сохранён (пин TestTailBandXAware).
+
+    Фикстура (как TestTailBandXAware): gA A1..A8 (строки 5+3), gB B1..B3,
+    loose L1 L2; viewport 1280x800 -> 5 колонок.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    SP = [{"id": "sp1", "name": "Main"}]
+    GROUPS = [{"id": "gA", "name": "A", "spaceId": "sp1", "collapsed": False},
+              {"id": "gB", "name": "B", "spaceId": "sp1", "collapsed": False}]
+
+    def _tabs(self, card_count=8):
+        t = [{"name": "A%d" % i, "url": "https://a%d.com" % i,
+              "spaceId": "sp1", "groupId": "gA"} for i in range(1, card_count + 1)]
+        t += [{"name": "B%d" % i, "url": "https://b%d.com" % i,
+               "spaceId": "sp1", "groupId": "gB"} for i in range(1, 4)]
+        t += [{"name": "L%d" % i, "url": "https://l%d.com" % i,
+               "spaceId": "sp1"} for i in range(1, 3)]
+        return t
+
+    def _load(self):
+        load_view(self.page, spaces=self.SP, groups=[dict(g) for g in self.GROUPS],
+                  tabs=self._tabs(), last_space="sp1", theme=None)
+        css = load_file("theme.css")
+        html = load_file("view.html")
+        style_block = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate("""(css) => {
+          const s = document.createElement('style');
+          s.textContent = css;
+          document.head.appendChild(s);
+        }""", css + style_block)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.mouse.move(0, 0)
+        self.page.wait_for_timeout(200)
+
+    def _card(self, name):
+        return self.page.evaluate("""(name) => {
+          const c = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                  width: r.width, centerY: r.top + r.height / 2};
+        }""", name)
+
+    def _start_drag(self, name):
+        self.page.evaluate("""(name) => {
+          const card = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          window.__srcCard = card;
+          const dt = new DataTransfer();
+          window.__dt = dt;
+          card.dispatchEvent(new DragEvent('dragstart', {dataTransfer: dt, bubbles: true, cancelable: true}));
+        }""", name)
+        self.page.wait_for_timeout(50)
+
+    def _over_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('dragover', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _drop_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('drop', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _end_drag(self):
+        self.page.evaluate("""(() => {
+          const card = window.__srcCard;
+          if (card) card.dispatchEvent(new DragEvent('dragend', {bubbles: true, cancelable: true}));
+        })()""")
+
+    def _ghost(self):
+        return json.loads(self.page.evaluate("""(() => {
+          const slot = document.querySelector('.tab-ghost-slot');
+          const nm = el => el && el.querySelector && el.querySelector('.tab-name')
+            ? el.querySelector('.tab-name').textContent.trim() : null;
+          const r = slot ? slot.getBoundingClientRect() : null;
+          return JSON.stringify({
+            exists: !!slot,
+            hidden: slot ? getComputedStyle(slot).display === 'none' : false,
+            prevName: slot ? nm(slot.previousElementSibling) : null,
+            nextName: slot ? nm(slot.nextElementSibling) : null,
+            left: r ? r.left : null,
+            top: r ? r.top : null
+          });
+        })()"""))
+
+    def _storage_order(self):
+        return json.loads(self.page.evaluate("""(async () => {
+          const d = await chrome.storage.get('blattam-tabs');
+          return JSON.stringify((d['blattam-tabs'] || []).map(t => t.name));
+        })()"""))
+
+    def _group_of(self, name):
+        return self.page.evaluate("""(async (name) => {
+          const d = await chrome.storage.get('blattam-tabs');
+          const t = (d['blattam-tabs'] || []).find(t => t.name === name);
+          return t ? t.groupId : null;
+        })""", name)
+
+    def _gbar_rect(self, group_id):
+        return self.page.evaluate("""(gid) => {
+          const el = [...document.querySelectorAll('#tabs-list .gbar')]
+            .find(el => el.dataset.groupId === gid);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+        }""", group_id)
+
+    def _tail_y(self, last_row):
+        # Середина между низом последней строки gA и верхом gbar gB —
+        # хвостовая полоса ниже последней строки (верхняя половина
+        # межсекционного зазора до M).
+        bottoms = [self._card(n)["bottom"] for n in last_row]
+        gb = self._gbar_rect("gB")
+        return (max(bottoms) + gb["top"]) / 2
+
+    # --- pointer-путь (реальная мышь, FLIP активен) ---
+
+    def _grab(self, name):
+        """Real mouse grab + arm (>8px); ends with the pointer at card center+14."""
+        r = self._card(name)
+        x, y = r["left"] + r["width"] / 2, r["centerY"]
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x + 14, y)  # arm (>8px)
+        self.page.wait_for_timeout(150)
+        self._mx, self._my = x + 14, y
+
+    def _settle(self):
+        """Wait out the FLIP slide (slideMs + margin)."""
+        ms = self.page.evaluate("() => window.blatamFx.slideMs")
+        self.page.wait_for_timeout(ms + 150)
+
+    def _walk_to(self, x, y, wait_ms=30):
+        """Stepped pointer walk to (x, y); final event lands exactly on (x, y)."""
+        sx = self._mx
+        dx = x - sx
+        n = max(1, int(abs(dx) / 12))
+        for i in range(1, n + 1):
+            self.page.mouse.move(sx + dx * i / n, y)
+            self.page.wait_for_timeout(wait_ms)
+        self._mx, self._my = x, y
+
+    def _cancel_mouse(self):
+        c = self.page.evaluate("(() => { const r = document.querySelector('.center').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: r.top + 39}; })()")
+        self.page.mouse.move(c["x"], c["y"])
+        self.page.mouse.up()
+        self.page.wait_for_timeout(300)
+
+    # T1 (P1 — осцилляция хвоста, probe2 S4): хвост col1 (x = центр col1),
+    # вертикальная осцилляция row2 <-> хвост. Первый коммит: A6 'before' ->
+    # призрак [A5|A6] (gL~264), A6 уезжает в col2. Следующее tail-событие
+    # при том же x: тайлинг БЕЗ заглушки имеет leftEdge = A6.left (col2) > x
+    # -> ownerOf NULL -> fallback A8 -> призрак прыгает в [A7|A8] (gL~582),
+    # следующее событие возвращает — осцилляция на каждой паре (реальный
+    # Chrome dragover ~60 Гц -> мелкое дрожание; дроп садится туда, где
+    # осталось последнее событие). После фикса: тайлинг С заглушкой — x
+    # попадает в клетку заглушки -> sticky rest, позиция замирает.
+    def test_tail_col1_vertical_oscillation_ghost_sticky(self):
+        self._load()
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        a6 = self._card("A6")
+        x1 = a1["left"] + a1["width"] / 2          # центр col1
+        y_tail = self._tail_y(["A6", "A7", "A8"])  # хвостовая полоса
+        y_row2 = a6["top"] + 5                     # зона строки 2
+        self._over_point(x1, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        gL0 = d["left"]
+        for i in range(3):
+            self._over_point(x1, y_row2)   # клетка заглушки — sticky (row-зона)
+            self._over_point(x1, y_tail)   # хвост: клетка заглушки — sticky
+            d = self._ghost()
+            assert d["prevName"] == "A5" and d["nextName"] == "A6", (i, d)
+            assert abs(d["left"] - gL0) <= 2, (i, d)
+        self._end_drag()
+
+    # T2 (P2 — прыжок на клетку в row-gap, probe3 R1b): row-gap gA
+    # row1<->row2, верхняя половина (x = центр col2). Коммит A2 'before' ->
+    # призрак [A1|A2]; повторный событие тайлингом БЕЗ заглушки: A1 тянется
+    # от col1 до midpoint с A2 (уехавшим в col3) — x попадает в A1 -> flip
+    # в [gbar|A1] — клетка влево, freeze защёлкивает. После фикса: x в
+    # клетке заглушки -> sticky — позиция стабильна на всех повторах.
+    def test_row_gap_upper_half_commit_stable(self):
+        self._load()
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        a2 = self._card("A2")
+        a6 = self._card("A6")
+        x2 = a2["left"] + a2["width"] / 2
+        M = (a1["bottom"] + a6["top"]) / 2             # середина зазора
+        y = a1["bottom"] + (M - a1["bottom"]) * 0.4    # верхняя половина
+        for i in range(3):
+            self._over_point(x2, y)
+            d = self._ghost()
+            assert d["exists"] is True and d["hidden"] is False, (i, d)
+            assert d["prevName"] == "A1" and d["nextName"] == "A2", (i, d)
+        self._end_drag()
+
+    # T3 (P3 — прыжок хвоста col2, probe2 journey): хвостовая полоса,
+    # x = центр col2. Коммит A7 'before' -> призрак [A6|A7] (gL~423);
+    # повторный тайлингом БЕЗ заглушки: A6 снова в col1 и тянется до
+    # midpoint с A7 (col3) — x попадает в A6 -> flip в [A5|A6] — клетка
+    # влево. После фикса: клетка заглушки -> sticky.
+    def test_tail_col2_commit_stable(self):
+        self._load()
+        self._start_drag("L1")
+        a2 = self._card("A2")
+        x2 = a2["left"] + a2["width"] / 2
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        for i in range(3):
+            self._over_point(x2, y_tail)
+            d = self._ghost()
+            assert d["exists"] is True and d["hidden"] is False, (i, d)
+            assert d["prevName"] == "A6" and d["nextName"] == "A7", (i, d)
+        self._end_drag()
+
+    # T4a (пин конвенции — зелёный на обоих деревьях): свежий драг, ОДИНОЧНОЕ
+    # tail-событие в центре col1: owner A6 -> призрак ПЕРЕД A6 (подход снизу
+    # -> 'before'). Зеркало TestTailBandXAware#1 (без дропа).
+    def test_convention_tail_first_column_before_a6(self):
+        self._load()
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        x1 = a1["left"] + a1["width"] / 2
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(x1, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        self._end_drag()
+
+    # T4b (пин конвенции — зелёный на обоих деревьях): ОДИНОЧНОЕ tail-событие
+    # в x над территорией A8 (центр col3 — A8 неполной строки тянется до
+    # правого края): owner A8 -> призрак ПЕРЕД A8 (end-of-row конвенция).
+    def test_convention_tail_partial_row_last_card_span(self):
+        self._load()
+        self._start_drag("L1")
+        a3 = self._card("A3")
+        x3 = a3["left"] + a3["width"] / 2
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(x3, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        self._end_drag()
+
+    # T4c (пин конвенции — зелёный на обоих деревьях): x ЛЕВЕЕ span'а строки
+    # -> ownerOf NULL -> fallback на последнюю карточку (A8) — сохранён
+    # после фикса (пин TestTailBandXAware#3).
+    def test_convention_tail_x_outside_span_last_card(self):
+        self._load()
+        self._start_drag("L1")
+        x = self.page.evaluate("""(() => {
+          const lr = document.getElementById('tabs-list').getBoundingClientRect();
+          return lr.left - 4;  // левее края списка = левее span'а последней строки
+        })()""")
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(x, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        self._end_drag()
+
+    # T5 (порядок дропа): цикл стабильности хвоста col1 (как T1), затем
+    # дроп в хвостовой полосе: тянутая вкладка встаёт МЕЖДУ A5 и A6,
+    # groupId = gA — семантика дропа фиксом не изменена (стабильная клетка
+    # даёт тот же якорь {A6, 'before'}, что и первый коммит).
+    def test_tail_col1_stability_then_drop_order(self):
+        self._load()
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        a6 = self._card("A6")
+        x1 = a1["left"] + a1["width"] / 2
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        y_row2 = a6["top"] + 5
+        self._over_point(x1, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        for i in range(2):
+            self._over_point(x1, y_row2)
+            self._over_point(x1, y_tail)
+            d = self._ghost()
+            assert d["prevName"] == "A5" and d["nextName"] == "A6", (i, d)
+        self._drop_point(x1, y_tail)
+        self._end_drag()
+        assert self._group_of("L1") == "gA"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "L1",
+                                         "A6", "A7", "A8", "B1", "B2", "B3", "L2"]
+
+    # T6 (ретаргет волны «сверху призрак справа»): row-gap, нижняя половина
+    # (x = центр col2): pick = row2, unified side rule 'before' -> owner A7
+    # -> призрак в клетке A7 ([A6|A7]). Стационарные повторы: x в клетке
+    # заглушки -> sticky — позиция стабильна.
+    def test_row_gap_lower_half_commit_stable(self):
+        self._load()
+        self._start_drag("L1")
+        a1 = self._card("A1")
+        a2 = self._card("A2")
+        a6 = self._card("A6")
+        x2 = a2["left"] + a2["width"] / 2
+        M = (a1["bottom"] + a6["top"]) / 2
+        y = M + (a6["top"] - M) * 0.4   # нижняя половина
+        for i in range(3):
+            self._over_point(x2, y)
+            d = self._ghost()
+            assert d["exists"] is True and d["hidden"] is False, (i, d)
+            assert d["prevName"] == "A6" and d["nextName"] == "A7", (i, d)
+        self._end_drag()
+
+    # T7 (pointer-путь — реальная мышь, FLIP активен): та же осцилляция
+    # хвоста col1 через pointer-путь (trackCardDragAt -> cursorCardAnchor —
+    # тот же резолвер, что и HTML5-путь). До фикса: tail-событие flip'ается
+    # в fallback A8 — призрак прыгает в [A7|A8]; после: клетка заглушки —
+    # sticky rest, позиция замирает.
+    def test_pointer_path_tail_oscillation_ghost_sticky(self):
+        self._load()
+        self._grab("L1")
+        self._settle()
+        a1 = self._card("A1")
+        a6 = self._card("A6")
+        x1 = a1["left"] + a1["width"] / 2
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        y_row2 = a6["top"] + 5
+        self._walk_to(x1, y_tail)
+        self._settle()
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A5" and d["nextName"] == "A6", d
+        gL0 = d["left"]
+        for i in range(2):
+            self.page.mouse.move(x1, y_row2)
+            self._settle()
+            self.page.mouse.move(x1, y_tail)
+            self._settle()
+            d = self._ghost()
+            assert d["prevName"] == "A5" and d["nextName"] == "A6", (i, d)
+            assert abs(d["left"] - gL0) <= 2, (i, d)
+        self._cancel_mouse()
+class TestVerticalZonesSideBefore:
+    """Вертикальные x-aware зоны коммитят сторону 'before' + freeze HIT
+    с проверкой стороны.
+
+    Баг 15.12.2026 (отчёт пользователя): «если приводить курсор снизу
+    работает как надо, но если сверху то вкладка появляется справа» —
+    подход СНИЗУ (хвостовая полоса, верхняя половина row-gap) коммитит
+    сторону 'before' (одобренная семантика: заглушка занимает клетку
+    наведённой карточки), а подход СВЕРХУ (нижняя половина межсекционного
+    зазора, нижняя половина row-gap, зона над первой строкой) коммитит
+    'after' — заглушка вставляется ПОСЛЕ наведённой карточки и занимает
+    клетку правого соседа (призрак на клетку ПРАВЕЕ карточки под курсором).
+
+    Корень (a): три сайта 'after' в cursorCardAnchorResolve. Фикс: все
+    ЧЕТЫРЕ вертикальные зоны коммитят 'before' — заглушка ВСЕГДА
+    занимает клетку наведённой карточки; направление подхода больше не
+    выбирает сторону. M-split row-gap по-прежнему решает, ЧЬЯ строка
+    даёт owner.
+
+    Корень (b): touch-rule HIT row-зоны без проверки стороны — коммит
+    вертикальной зоны на карточку C штампит pdLastTouchCard/
+    pdPrevResolvedCard; когда курсор затем входит в rect карточки C,
+    HIT возвращает СТАРЫЙ якорь zone-стороны вместо свежего
+    DOM-вычисления стороны — призрак остаётся на клетку в стороне от
+    наведённой карточки. Фикс: HIT срабатывает только когда сторона
+    замороженного якоря == свежая сторона (геометрия «заглушка vs
+    карточка» не менялась); иначе свежий коммит меняет заглушку местами
+    с карточкой (призрак встаёт в клетку карточки под курсором).
+
+    Фикстура (как TestVerticalZoneGhostSticky): gA A1..A8 (строки 5+3),
+    gB B1..B3, loose L1 L2; viewport 1280x800 -> 5 колонок.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    SP = [{"id": "sp1", "name": "Main"}]
+    GROUPS = [{"id": "gA", "name": "A", "spaceId": "sp1", "collapsed": False},
+              {"id": "gB", "name": "B", "spaceId": "sp1", "collapsed": False}]
+
+    def _tabs(self):
+        t = [{"name": "A%d" % i, "url": "https://a%d.com" % i,
+              "spaceId": "sp1", "groupId": "gA"} for i in range(1, 9)]
+        t += [{"name": "B%d" % i, "url": "https://b%d.com" % i,
+               "spaceId": "sp1", "groupId": "gB"} for i in range(1, 4)]
+        t += [{"name": "L%d" % i, "url": "https://l%d.com" % i,
+               "spaceId": "sp1"} for i in range(1, 3)]
+        return t
+
+    def _load(self):
+        load_view(self.page, spaces=self.SP, groups=[dict(g) for g in self.GROUPS],
+                  tabs=self._tabs(), last_space="sp1", theme=None)
+        css = load_file("theme.css")
+        html = load_file("view.html")
+        style_block = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate("""(css) => {
+          const s = document.createElement('style');
+          s.textContent = css;
+          document.head.appendChild(s);
+        }""", css + style_block)
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+        self.page.mouse.move(0, 0)
+        self.page.wait_for_timeout(200)
+
+    def _card(self, name):
+        return self.page.evaluate("""(name) => {
+          const c = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          if (!c) return null;
+          const r = c.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                  width: r.width, centerY: r.top + r.height / 2};
+        }""", name)
+
+    def _start_drag(self, name):
+        self.page.evaluate("""(name) => {
+          const card = [...document.querySelectorAll('#tabs-list .tab-card')]
+            .find(c => c.querySelector('.tab-name').textContent.trim() === name);
+          window.__srcCard = card;
+          const dt = new DataTransfer();
+          window.__dt = dt;
+          card.dispatchEvent(new DragEvent('dragstart', {dataTransfer: dt, bubbles: true, cancelable: true}));
+        }""", name)
+        self.page.wait_for_timeout(50)
+
+    def _over_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('dragover', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _drop_point(self, x, y):
+        self.page.evaluate("""([x, y]) => {
+          document.getElementById('tabs-list').dispatchEvent(new DragEvent('drop', {
+            dataTransfer: window.__dt, bubbles: true, cancelable: true, clientX: x, clientY: y
+          }));
+        }""", [x, y])
+
+    def _end_drag(self):
+        self.page.evaluate("""(() => {
+          const card = window.__srcCard;
+          if (card) card.dispatchEvent(new DragEvent('dragend', {bubbles: true, cancelable: true}));
+        })()""")
+
+    def _ghost(self):
+        return json.loads(self.page.evaluate("""(() => {
+          const slot = document.querySelector('.tab-ghost-slot');
+          const nm = el => el && el.querySelector && el.querySelector('.tab-name')
+            ? el.querySelector('.tab-name').textContent.trim() : null;
+          const r = slot ? slot.getBoundingClientRect() : null;
+          return JSON.stringify({
+            exists: !!slot,
+            hidden: slot ? getComputedStyle(slot).display === 'none' : false,
+            prevName: slot ? nm(slot.previousElementSibling) : null,
+            nextName: slot ? nm(slot.nextElementSibling) : null,
+            left: r ? r.left : null,
+            top: r ? r.top : null
+          });
+        })()"""))
+
+    def _storage_order(self):
+        return json.loads(self.page.evaluate("""(async () => {
+          const d = await chrome.storage.get('blattam-tabs');
+          return JSON.stringify((d['blattam-tabs'] || []).map(t => t.name));
+        })()"""))
+
+    def _group_of(self, name):
+        return self.page.evaluate("""(async (name) => {
+          const d = await chrome.storage.get('blattam-tabs');
+          const t = (d['blattam-tabs'] || []).find(t => t.name === name);
+          return t ? t.groupId : null;
+        })""", name)
+
+    def _gbar_rect(self, group_id):
+        return self.page.evaluate("""(gid) => {
+          const el = [...document.querySelectorAll('#tabs-list .gbar')]
+            .find(el => el.dataset.groupId === gid);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+        }""", group_id)
+
+    def _tail_y(self, last_row):
+        # Середина между низом последней строки gA и верхом gbar gB —
+        # хвостовая полоса (верхняя половина межсекционного зазора до M).
+        bottoms = [self._card(n)["bottom"] for n in last_row]
+        gb = self._gbar_rect("gB")
+        return (max(bottoms) + gb["top"]) / 2
+
+    def _lower_half_point(self):
+        # Точка нижней половины межсекционного зазора gA<->gB: x = центр
+        # B2 (col2), y между M2 и верхом B2 (ниже M2 — «подход сверху»).
+        a7, b2 = self._card("A7"), self._card("B2")
+        M2 = (a7["bottom"] + b2["top"]) / 2
+        x = b2["left"] + b2["width"] / 2
+        y = M2 + (b2["top"] - M2) / 2
+        assert y > M2 and y < b2["top"]
+        return x, y
+
+    # --- pointer-путь (реальная мышь, FLIP активен) ---
+
+    def _grab(self, name):
+        """Real mouse grab + arm (>8px); ends with the pointer at card center+14."""
+        r = self._card(name)
+        x, y = r["left"] + r["width"] / 2, r["centerY"]
+        self.page.mouse.move(x, y)
+        self.page.mouse.down()
+        self.page.mouse.move(x + 14, y)  # arm (>8px)
+        self.page.wait_for_timeout(150)
+        self._mx, self._my = x + 14, y
+
+    def _settle(self):
+        """Wait out the FLIP slide (slideMs + margin)."""
+        ms = self.page.evaluate("() => window.blatamFx.slideMs")
+        self.page.wait_for_timeout(ms + 150)
+
+    def _cancel_mouse(self):
+        c = self.page.evaluate("(() => { const r = document.querySelector('.center').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: r.top + 39}; })()")
+        self.page.mouse.move(c["x"], c["y"])
+        self.page.mouse.up()
+        self.page.wait_for_timeout(300)
+
+    # R1 (descent lower half — RED on the current tree): ОДИНОЧНОЕ событие
+    # нижней половины межсекционного зазора gA<->gB (x = центр B2, y ниже
+    # M2): owner B2 -> фикс 'before' -> заглушка занимает клетку B2
+    # (prev=B1 next=B2, gL ~= B2.left), B2 уезжает вправо. Текущее дерево:
+    # 'after' -> [B2|B3] — клетку ПРАВЕЕ наведённой карточки -> RED.
+    def test_r1_descent_lower_half_ghost_takes_b2_cell(self):
+        self._load()
+        self._start_drag("L1")
+        x, y = self._lower_half_point()
+        b2 = self._card("B2")
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "B1" and d["nextName"] == "B2", d
+        assert abs(d["left"] - b2["left"]) <= 2, d
+        self._end_drag()
+
+    # R2 (stationary lower half — RED): те же 4 события в одной точке —
+    # стабильно [B1|B2], gL в +/-2px от первого. Повторы тайлят строку С
+    # заглушкой: x попадает в клетку заглушки -> sticky (без рефлоу).
+    def test_r2_stationary_lower_half_stable(self):
+        self._load()
+        self._start_drag("L1")
+        x, y = self._lower_half_point()
+        gL0 = None
+        for i in range(4):
+            self._over_point(x, y)
+            d = self._ghost()
+            assert d["exists"] is True and d["hidden"] is False, (i, d)
+            assert d["prevName"] == "B1" and d["nextName"] == "B2", (i, d)
+            if gL0 is None:
+                gL0 = d["left"]
+            assert abs(d["left"] - gL0) <= 2, (i, d)
+        self._end_drag()
+
+    # R3 (gap lower half — RED): row-gap gA row1<->row2, НИЖНЯЯ половина
+    # (y между M и верхом row2), x над A7 (row2, col2): M-split выбран
+    # (pick = row2), owner A7 -> 'before' -> заглушка занимает клетку A7
+    # (prev/next = DOM-соседи A6/A7, gL ~= A7.left). Текущее дерево:
+    # 'after' -> клетка правого соседа (A8) -> RED.
+    def test_r3_gap_lower_half_ghost_takes_hovered_card_cell(self):
+        self._load()
+        self._start_drag("L1")
+        a2, a6, a7 = self._card("A2"), self._card("A6"), self._card("A7")
+        M = (a2["bottom"] + a6["top"]) / 2
+        y = M + (a6["top"] - M) / 2
+        assert y > M and y < a6["top"]
+        x = a7["left"] + a7["width"] / 2
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A6" and d["nextName"] == "A7", d
+        assert abs(d["left"] - a7["left"]) <= 2, d
+        # повтор: x уже в клетке заглушки -> sticky — позиция стабильна
+        self._over_point(x, y)
+        d2 = self._ghost()
+        assert d2["prevName"] == "A6" and d2["nextName"] == "A7", d2
+        assert abs(d2["left"] - d["left"]) <= 2, d2
+        self._end_drag()
+
+    # R4 (row entry after zone commit — freeze carry, RED): tail-событие
+    # x над A7 (полоса ниже последней строки, выше M2) -> зональный коммит
+    # 'before' A7: заглушка занимает клетку A7, A7 уезжает вправо ([A6|A7]
+    # — пин, зелёный на обоих деревьях). Затем курсор входит в rect A7
+    # (x = НОВЫЙ центр A7, y = row2): touch rule — СТАРЫЙ HIT защёлкивает
+    # устаревший {A7,'before'} (заглушка остаётся на клетку ЛЕВЕЕ);
+    # свежая сторона ('after' — заглушка ДО A7) отличается от замороженной
+    # -> свежий коммит меняет заглушку местами: призрак встаёт в ТЕКУЩУЮ
+    # клетку A7 (prev=A7 next=A8, gL ~= A7.newLeft). Повтор: x уже в клетке
+    # заглушки -> sticky, стабильно.
+    def test_r4_row_entry_after_zone_commit_swaps_onto_card(self):
+        self._load()
+        self._start_drag("L1")
+        a7 = self._card("A7")
+        gb = self._gbar_rect("gB")
+        b2 = self._card("B2")
+        row2_bottom = max(self._card(n)["bottom"] for n in ("A6", "A7", "A8"))
+        M2 = (a7["bottom"] + b2["top"]) / 2
+        y_tail = (row2_bottom + gb["top"]) / 2
+        assert row2_bottom < y_tail < M2
+        x = a7["left"] + a7["width"] / 2
+        self._over_point(x, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A6" and d["nextName"] == "A7", d  # пин
+        a7n = self._card("A7")  # A7 уехала вправо — её новый rect
+        self._over_point(a7n["left"] + a7n["width"] / 2, a7n["centerY"])
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        assert abs(d["left"] - a7n["left"]) <= 2, d  # призрак в клетке A7
+        self._over_point(a7n["left"] + a7n["width"] / 2, a7n["centerY"])
+        d2 = self._ghost()
+        assert d2["prevName"] == "A7" and d2["nextName"] == "A8", d2
+        assert abs(d2["left"] - d["left"]) <= 2, d2
+        self._end_drag()
+
+    # R5 (tail pins — GREEN on both trees): пин 'before' хвостовой полосы
+    # (фикс не меняет хвост): (a) x над A7 -> [A6|A7]; (b) x над территорией
+    # A8 (col3 — A8 неполной строки тянется до правого края) -> [A7|A8];
+    # (c) x ЛЕВЕЕ span'а строки -> fallback на последнюю карточку (A8) ->
+    # [A7|A8].
+    def test_r5_tail_pins_unchanged(self):
+        # (a) x над A7 (col2)
+        self._load()
+        self._start_drag("L1")
+        a7 = self._card("A7")
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(a7["left"] + a7["width"] / 2, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A6" and d["nextName"] == "A7", d
+        self._end_drag()
+        # (b) x над A8 (col3)
+        self._load()
+        self._start_drag("L1")
+        a3 = self._card("A3")
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(a3["left"] + a3["width"] / 2, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        self._end_drag()
+        # (c) x ЛЕВЕЕ span'а строки -> fallback на последнюю карточку
+        self._load()
+        self._start_drag("L1")
+        x = self.page.evaluate("""(() => {
+          const lr = document.getElementById('tabs-list').getBoundingClientRect();
+          return lr.left - 4;
+        })()""")
+        y_tail = self._tail_y(["A6", "A7", "A8"])
+        self._over_point(x, y_tail)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A7" and d["nextName"] == "A8", d
+        self._end_drag()
+
+    # R6 (drop order): цикл стабильности нижней половины (x3 в одной точке)
+    # затем дроп в той же точке: тянутая вкладка встаёт МЕЖДУ B1 и B2
+    # (якорь {B2, 'before'}), groupId = gB — семантика дропа фиксом не
+    # изменена (стабильная клетка даёт тот же якорь, что и первый коммит).
+    def test_r6_drop_order_lower_half(self):
+        self._load()
+        self._start_drag("L1")
+        x, y = self._lower_half_point()
+        for i in range(3):
+            self._over_point(x, y)
+            d = self._ghost()
+            assert d["exists"] is True and d["hidden"] is False, (i, d)
+            assert d["prevName"] == "B1" and d["nextName"] == "B2", (i, d)
+        self._drop_point(x, y)
+        self._end_drag()
+        assert self._group_of("L1") == "gB"
+        assert self._storage_order() == ["A1", "A2", "A3", "A4", "A5", "A6",
+                                         "A7", "A8", "B1", "L1", "B2", "B3", "L2"]
+
+    # R7 (header si===0 — RED): зона над ПЕРВОЙ строкой (y в шапной полосе
+    # между верхом gbar gA и верхом A1), x = центр A2 (col2): owner A2 ->
+    # 'before' -> заглушка занимает клетку A2 (prev=A1 next=A2,
+    # gL ~= A2.left). Текущее дерево: 'after' -> [A2|A3] -> RED.
+    def test_r7_header_row_zone_before_first_row(self):
+        self._load()
+        self._start_drag("L1")
+        gb = self._gbar_rect("gA")
+        a1, a2 = self._card("A1"), self._card("A2")
+        y = gb["top"] + (a1["top"] - gb["top"]) * 0.5
+        x = a2["left"] + a2["width"] / 2
+        self._over_point(x, y)
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "A1" and d["nextName"] == "A2", d
+        assert abs(d["left"] - a2["left"]) <= 2, d
+        self._end_drag()
+
+    # R8 (pointer path descent — RED): реальная мышь: захват A2 (col2),
+    # ступенчатый спуск вдоль col2 в нижнюю половину над B2 (row1 -> row-gap
+    # -> row2 -> tail -> нижняя половина): финальное событие коммитит
+    # 'before' B2 — призрак в клетке B2 ([B1|B2], gL ~= B2.left).
+    # Текущее дерево: 'after' -> [B2|B3] -> RED. Финальная точка НИЖЕ
+    # полосы gbar (иначе elementFromPoint REAL-пути попал бы в шапку —
+    # ghost скрыт): y между низом gbar gB и верхом B2 (всё ещё > M2).
+    # Стационарные повторы: x в клетке заглушки -> sticky, стабильно.
+    def test_r8_pointer_descent_lower_half(self):
+        self._load()
+        self._grab("A2")
+        self._settle()
+        a7, b2 = self._card("A7"), self._card("B2")
+        gb = self._gbar_rect("gB")
+        M2 = (a7["bottom"] + b2["top"]) / 2
+        tx = b2["left"] + b2["width"] / 2
+        ty = (gb["bottom"] + b2["top"]) / 2  # ниже полосы gbar, выше B2
+        assert ty > M2 and ty < b2["top"]
+        sx, sy = self._mx, self._my
+        n = 12
+        for i in range(1, n + 1):
+            self.page.mouse.move(sx + (tx - sx) * i / n, sy + (ty - sy) * i / n)
+            self.page.wait_for_timeout(30)
+        self._settle()
+        d = self._ghost()
+        assert d["exists"] is True and d["hidden"] is False, d
+        assert d["prevName"] == "B1" and d["nextName"] == "B2", d
+        gL0 = d["left"]
+        assert abs(gL0 - b2["left"]) <= 2, d
+        for i in range(2):
+            self.page.mouse.move(tx - 1 + i, ty)
+            self.page.wait_for_timeout(80)
+            d = self._ghost()
+            assert d["prevName"] == "B1" and d["nextName"] == "B2", (i, d)
+            assert abs(d["left"] - gL0) <= 2, (i, d)
+        self._cancel_mouse()
