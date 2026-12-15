@@ -40,6 +40,7 @@ def build_files():
         "popup.js",
         "i18n.js",
         "view.html",
+        "search-focus.js",
         "view.js",
         "theme.css",
         "oauth-callback.html",

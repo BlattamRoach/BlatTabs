@@ -1216,10 +1216,13 @@ function refreshBrowserTabsMirror() {
   browserTabsTimer = setTimeout(async () => {
     try {
       const selfUrl = chrome.runtime.getURL('view.html');
+      // newtab-страница может нести маркер ?sf=1 (автофокус в поиск, search-focus.js) —
+      // сравнение игнорирует query, иначе помеченная view.html протечёт в правую рейку
+      const isSelf = (u) => typeof u === 'string' && u.split('?')[0] === selfUrl;
       const tabs = await new Promise((resolve) =>
         chrome.tabs.query({}, (ts) => resolve(ts || [])));
       const list = tabs
-        .filter(t => t && !t.incognito && t.url !== selfUrl && t.pendingUrl !== selfUrl)
+        .filter(t => t && !t.incognito && !isSelf(t.url) && !isSelf(t.pendingUrl))
         .map(t => ({ id: t.id, title: t.title || '', url: t.url || '',
                      favIconUrl: t.favIconUrl || '', windowId: t.windowId, index: t.index }))
         .sort((a, b) => (a.windowId - b.windowId) || (a.index - b.index));
