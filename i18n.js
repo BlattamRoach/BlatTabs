@@ -220,7 +220,6 @@ var I18N = {
     rail_group_title: 'Создать новую группу',
     select_bulk: 'Выбрать для массового открытия',
     delete: 'Удалить',
-    delete_tab_confirm: 'Удалить вкладку "{name}"?',
     dblclick_rename: 'Двойной клик — переименовать',
     ungrouped: 'Без группы',
     select_ungrouped: 'Выбрать все вкладки без группы',
@@ -472,7 +471,6 @@ var I18N = {
     rail_group_title: 'Create a new group',
     select_bulk: 'Select for bulk open',
     delete: 'Delete',
-    delete_tab_confirm: 'Delete tab "{name}"?',
     dblclick_rename: 'Double-click to rename',
     ungrouped: 'Ungrouped',
     select_ungrouped: 'Select all ungrouped tabs',
@@ -544,4 +542,5 @@ function setLang(lang) {
   I18N_LANG = (lang === 'en') ? 'en' : 'ru';
   document.documentElement.lang = I18N_LANG;
   chrome.storage.local.set({ 'blattam-lang': I18N_LANG });
+  if (typeof applyI18n === 'function') applyI18n();
 }
