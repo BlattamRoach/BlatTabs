@@ -47,7 +47,7 @@ function renderSpaces() {
 saveBtn.onclick = () => {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0];
-    if (!tab || tab.url.startsWith('chrome://')) return;
+    if (!tab || (tab.url || '').startsWith('chrome://')) return;
 
     const spaceId = spaceSelect.value || null;
     lastSpaceId = spaceId || '';

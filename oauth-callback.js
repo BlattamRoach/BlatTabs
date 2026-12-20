@@ -1,6 +1,7 @@
-    // Страница-приёмник OAuth-редиректа GitHub. Сам код обрабатывает
-    // background (callback launchWebAuthFlow получает итоговый URL);
-    // здесь только сообщаем пользователю, что окно можно закрыть.
+    // Страница-приёмник OAuth-редиректа GitHub. Итоговый URL (с ?code=)
+    // получает колбэк launchWebAuthFlow в view.js — там код извлекается и
+    // уходит в background как 'oauth-exchange'; здесь — только сообщение
+    // пользователю, что окно можно закрыть.
     (function () {
       const msg = document.getElementById('msg');
       const params = new URLSearchParams(location.search);

@@ -8808,8 +8808,9 @@ class TestGroupOpenAll:
     ]
 
     def _opened_urls(self):
+        # ⧉ в шапке группы теперь шлёт open-many (батч); open-one остаётся для одиночных открытий
         return json.loads(self.page.evaluate(
-            "JSON.stringify(chrome.runtime.messagesSent.filter(m => m.action === 'open-one').map(m => m.url))"))
+            "JSON.stringify(chrome.runtime.messagesSent.flatMap(m => m.action === 'open-many' ? (m.urls || []) : (m.action === 'open-one' ? [m.url] : [])))"))
 
     def test_button_in_gbar_controls(self):
         load_view(self.page, spaces=self.SP, groups=self.GROUPS, tabs=self.TABS)
@@ -8857,7 +8858,7 @@ class TestGroupOpenAll:
         load_view(self.page, spaces=self.SP, groups=groups, tabs=[])
         self.page.evaluate('document.querySelector(".gbar[data-group-id=\\"g3\\"] .gopenall").click()')
         assert self.page.evaluate(
-            "chrome.runtime.messagesSent.filter(m => m.action === 'open-one').length") == 0
+            "chrome.runtime.messagesSent.filter(m => m.action === 'open-one' || m.action === 'open-many').length") == 0
         assert self.page.evaluate("chrome.tabs.createdTabs.length") == 0
 
     def test_button_present_expanded_and_collapsed(self):
@@ -27197,7 +27198,7 @@ class TestDuplicateUrlTrash:
         remaining = read_storage_raw(self.page, "blattam-trash")
         assert [t["name"] for t in remaining] == ["D2"], remaining
         deleted = read_local(self.page, "blattam-deleted") or []
-        assert deleted == [{"url": "https://dup.com", "deletedAt": 1000}], deleted
+        assert deleted == [{"url": "https://dup.com", "deletedAt": 1000, "spaceId": "sp1"}], deleted
 
     # 6) bulk-delete с дублями — только активное пространство
 
@@ -27816,7 +27817,7 @@ class TestTabIdMigration:
         self.page.wait_for_timeout(150)
         assert read_storage_raw(self.page, "blattam-trash") == []
         deleted = read_local(self.page, "blattam-deleted") or []
-        assert deleted == [{"url": "https://l.com", "deletedAt": 1000}], deleted
+        assert deleted == [{"url": "https://l.com", "deletedAt": 1000, "spaceId": "sp1"}], deleted
         # возврат legacy-записи без id — fallback-ключ, без падения
         load_view(self.page, spaces=self.SPACES, last_space="sp1", tabs=[], trash=[
             {"name": "L2", "url": "https://l2.com", "spaceId": "sp1", "deletedAt": 1000},

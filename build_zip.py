@@ -67,12 +67,12 @@ def main():
     out_path = os.path.join(dist_dir, "BlatTabs-v%s.zip" % version)
 
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        # compresslevel=9 — максимальное сжатие; аргумент requires Python >= 3.7
         for rel in files:
             full = os.path.join(ROOT, *rel.split("/"))
-            # Arcname использует "/" (POSIX-разделитель), как требует zip-формат
-            arcname = rel.replace(os.sep, "/")
-            # Зафиксированная дата у элемента — для воспроизводимости сборки
-            info = zipfile.ZipInfo(arcname, date_time=FIXED_DATE)
+            # Arcname использует "/" (POSIX-разделитель), как требует zip-формат;
+            # список FILES уже задан в POSIX-слэшах — отдельная нормализация не нужна
+            info = zipfile.ZipInfo(rel, date_time=FIXED_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16  # обычный файл, без Windows-флагов
             with open(full, "rb") as f:

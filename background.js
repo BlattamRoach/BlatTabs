@@ -37,11 +37,20 @@ async function fetchGitHub(url, opts, tries) {
 // Обмен OAuth code на access token (POST github.com/login/oauth/access_token).
 async function exchangeGitHubCode(code, redirectUri) {
   const clientId = chrome.runtime.getManifest().oauth2.client_id;
-  const resp = await fetch('https://github.com/login/oauth/access_token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ client_id: clientId, redirect_uri: redirectUri, code })
-  });
+  const timeoutMs = (typeof self !== 'undefined' && self.__fetchTimeoutMs) || 10000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+  let resp;
+  try {
+    resp = await fetch('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ client_id: clientId, redirect_uri: redirectUri, code }),
+      signal: ctrl.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await resp.json();
   if (!data.access_token) throw new Error(data.error_description || data.error || 'Token exchange failed');
   // Маркер blattam-auth-scope: токен выдан под scope gist (регистрация OAuth
@@ -72,15 +81,24 @@ const DEVICE_ALARM = 'blattam-device-poll';
 async function deviceFlowPollOnce(state) {
   try {
     const clientId = chrome.runtime.getManifest().oauth2.client_id;
-    const resp = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({
-        client_id: clientId,
-        device_code: state.device_code,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
-      })
-    });
+    const timeoutMs = (typeof self !== 'undefined' && self.__fetchTimeoutMs) || 10000;
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+    let resp;
+    try {
+      resp = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          client_id: clientId,
+          device_code: state.device_code,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
+        }),
+        signal: ctrl.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     const result = await resp.json();
     // Распознаваемая ФИНАЛЬНАЯ ошибка — вне зависимости от HTTP-статуса: GitHub
     // может ответить 4xx с телом. Ждать «временной сетевой проблемы» — значит
@@ -219,11 +237,20 @@ async function deviceFlowStart() {
     };
   }
   const clientId = chrome.runtime.getManifest().oauth2.client_id;
-  const resp = await fetch('https://github.com/login/device/code', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ client_id: clientId, scope: 'gist' })
-  });
+  const timeoutMs = (typeof self !== 'undefined' && self.__fetchTimeoutMs) || 10000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+  let resp;
+  try {
+    resp = await fetch('https://github.com/login/device/code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ client_id: clientId, scope: 'gist' }),
+      signal: ctrl.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await resp.json();
   if (!data.device_code) throw new Error(data.error_description || data.error || 'device flow failed');
   const expiresAt = Date.now() + (data.expires_in || 900) * 1000;
@@ -598,14 +625,19 @@ async function mergeTabs(localTabs, remoteTabs) {
   const tombstones = new Map();
   for (const r of trash) {
     if (r && r.url && typeof r.deletedAt === 'number') {
-      tombstones.set(r.url, Math.max(tombstones.get(r.url) || 0, r.deletedAt));
+      // Legacy-записи blattam-deleted не содержат spaceId — ключуем по url
+      const tk = r.spaceId != null ? `${r.spaceId}|${r.url}` : r.url;
+      tombstones.set(tk, Math.max(tombstones.get(tk) || 0, r.deletedAt));
     }
   }
   for (const rt of remoteTabs) {
     const key = `${rt.spaceId}|${rt.url}`;
     const lt = localMap.get(key);
     if (!lt) {
-      const tombstoneAt = tombstones.get(rt.url);
+      // keyed-надгробие и legacy url-only — берём максимум обоих
+      let tombstoneAt = tombstones.get(key);
+      const legacyAt = tombstones.get(rt.url);
+      if (legacyAt !== undefined && (tombstoneAt === undefined || legacyAt > tombstoneAt)) tombstoneAt = legacyAt;
       if (tombstoneAt !== undefined && tombstoneAt > (rt.updatedAt || 0)) continue;
       merged.push(rt);
     } else if (rt.updatedAt > (lt.updatedAt || 0)) {
@@ -808,7 +840,7 @@ async function saveCurrentTab(name, spaceId) {
   const current = await new Promise(resolve => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => resolve(tabs[0]));
   });
-  if (!current || current.url.startsWith('chrome://')) return;
+  if (!current || (current.url || '').startsWith('chrome://')) return;
 
   const sid = spaceId != null ? spaceId : await resolveDefaultSpaceId();
   const tabs = await loadTabs();
@@ -987,46 +1019,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   switch (msg.action) {
     // Вкладки
     case 'add-tab':
-      addTab(msg.name, msg.url, msg.spaceId);
-      break;
+      return addTab(msg.name, msg.url, msg.spaceId);
     case 'save-current':
-      saveCurrentTab(msg.name, msg.spaceId);
-      break;
+      return saveCurrentTab(msg.name, msg.spaceId);
     case 'open':
-      openTab(msg.index);
-      break;
+      return openTab(msg.index);
     // Открыть одну сохранённую вкладку (view-путь) — создаёт браузерную вкладку
     case 'open-one':
       if (isSafeOpenUrl(msg.url)) chrome.tabs.create({ url: msg.url, active: true });
-      break;
+      return Promise.resolve();
     // Массовое открытие: открывает each saved tab (неактивно);
     // С2.7: небезопасные URL из массива отбрасываются
     case 'open-many':
       for (const url of (msg.urls || []).filter((u) => isSafeOpenUrl(u))) {
         chrome.tabs.create({ url, active: false });
       }
-      break;
+      return Promise.resolve();
     case 'delete':
-      deleteTab(msg.index);
-      break;
+      return deleteTab(msg.index);
     case 'move-tab':
-      moveTab(msg.index, msg.spaceId, msg.groupId);
-      break;
+      return moveTab(msg.index, msg.spaceId, msg.groupId);
     case 'rename-tab':
-      renameTab(msg.index, msg.name);
-      break;
+      return renameTab(msg.index, msg.name);
     case 'reorder-tab':
-      reorderTab(msg.fromIndex, msg.toIndex, msg.side);
-      break;
+      return reorderTab(msg.fromIndex, msg.toIndex, msg.side);
     case 'place-tab':
-      placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId, msg.id, msg.anchorId);
-      break;
+      return placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId, msg.id, msg.anchorId);
     case 'place-tabs':
-      placeTabs(msg.urls, msg.anchorUrl, msg.side, msg.groupId);
-      break;
+      return placeTabs(msg.urls, msg.anchorUrl, msg.side, msg.groupId);
     case 'update-tab':
-      updateTab(msg.index, msg.name, msg.url, msg.comment);
-      break;
+      return updateTab(msg.index, msg.name, msg.url, msg.comment);
 
     // Пространства (асинхронный ответ: возвращаем Promise, канал остаётся открытым)
     case 'create-space': {
@@ -1115,7 +1137,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!token || !gistId) return 'disconnected';
         
         try {
-          const response = await fetchGitHub(`https://api.github.com/gists/${gistId}`, { headers: { Authorization: `token ${token}` } });
+          const response = await fetchGitHub(`https://api.github.com/gists/${gistId}`, { headers: { Authorization: `Bearer ${token}` } });
           const remoteData = await response.json();
           // С2.10: пустой gist (clear-cloud) — статус unknown, JSON.parse('') не падаем
           const raw = remoteData.files && remoteData.files['sync.json'] && remoteData.files['sync.json'].content;
@@ -1123,8 +1145,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const remotePayload = JSON.parse(raw);
           if (!remotePayload || !Array.isArray(remotePayload.tabs)) return 'unknown';
           const local = await getSyncPayload();
-          
-          if (!remotePayload || !remotePayload.updatedAt) return 'unknown';
+
           if (local.updatedAt > remotePayload.updatedAt + 1000) return 'ahead';
           if (remotePayload.updatedAt > local.updatedAt + 1000) return 'behind';
           return 'synced';
@@ -1148,7 +1169,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     default:
       return false;
   }
-  return true;
 });
 
 // Added for Phase 4: Clear cloud data (reset Gist content)
@@ -1162,7 +1182,7 @@ async function clearCloudData() {
     await fetchGitHub(`https://api.github.com/gists/${gistId}`, {
       method: 'PATCH',
       headers: { 
-        Authorization: `token ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
@@ -1189,8 +1209,8 @@ chrome.commands.onCommand.addListener((command) => {
 });
 
 // Автомиграция при загрузке расширения: вкладки sync → local + legacy-папки
-migrateTabsToLocalStorage();
-ensureSpaces();
+migrateTabsToLocalStorage().catch(() => {});
+ensureSpaces().catch(() => {});
 
 // === Миграция scope repo → gist: принудительный re-login ===
 // Старые версии записывали github-token без маркера (токен repo-scope).
@@ -1203,7 +1223,7 @@ async function purgeStaleScopeToken() {
     await chrome.storage.local.remove(['github-token', 'blattam-github-login']);
   }
 }
-purgeStaleScopeToken();
+purgeStaleScopeToken().catch(() => {});
 // === Зеркало открытых вкладок браузера (blattam-browser-tabs) ===
 // Правая рейка newtab-страницы дублирует открытые вкладки (все окна, в
 // порядке верхней полосы). Единственный реальный источник зеркала — здесь
@@ -1307,7 +1327,7 @@ if (chrome.tabs && chrome.tabs.query && /OPR\//.test(navigator.userAgent)) {
 async function purgeScreenshots() {
   const data = await chrome.storage.local.get(['blattam-screenshots']);
   if (data['blattam-screenshots']) {
-    await chrome.storage.local.set({ 'blattam-screenshots': null });
+    await chrome.storage.local.remove('blattam-screenshots');
   }
 }
-purgeScreenshots();
+purgeScreenshots().catch(() => {});
