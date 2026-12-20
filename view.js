@@ -558,6 +558,9 @@ function migrateTabsToLocalStorage() {
       await chrome.storage.sync.remove('blattam-tabs');
     }
   })();
+  // Не держим отклонённый промис в мемоизации: при ошибке сбрасываем её —
+  // следующий вызов повторит миграцию (она идемпотентна)
+  tabsMigrated.catch(() => { tabsMigrated = null; });
   return tabsMigrated;
 }
 
@@ -604,7 +607,10 @@ function loadData() {
     // если оно ещё существует, иначе первое
     const last = result['blattam-last-space'];
     activeSpaceId = (last && spaces.some(s => s.id === last)) ? last : spaces[0].id;
-    if (updates['blattam-spaces'] && last !== activeSpaceId) updates['blattam-last-space'] = activeSpaceId;
+    // Сохранённый id устарел (пространство удалено) — синхронизируем хранилище
+    // с фактическим активным, иначе подмена повторяется при каждом открытии.
+    // Пустой/отсутствующий ключ не трогаем — он не «устарел».
+    if (last && last !== activeSpaceId) updates['blattam-last-space'] = activeSpaceId;
 
     allTabs = tabs;
     allSpaces = spaces;
@@ -742,7 +748,7 @@ function openNewSpaceModal() {
     });
   });
 }
-addSpaceBtn.addEventListener('click', openNewSpaceModal);
+if (addSpaceBtn) addSpaceBtn.addEventListener('click', openNewSpaceModal);
 
 // Модалка: переименовать пространство
 function openRenameSpaceModal(spaceId, currentName) {
@@ -763,8 +769,8 @@ function showSpaceModal(allowEmpty, onConfirm) {
   setTimeout(() => spaceNameInput.focus(), 50);
 }
 
-modalCancel.addEventListener('click', closeSpaceModal);
-spaceModal.addEventListener('click', (e) => {
+if (modalCancel) modalCancel.addEventListener('click', closeSpaceModal);
+if (spaceModal) spaceModal.addEventListener('click', (e) => {
   if (e.target === spaceModal) closeSpaceModal();
 });
 
@@ -775,7 +781,7 @@ function closeSpaceModal() {
   setModalOpen(null);
 }
 
-modalConfirm.addEventListener('click', () => {
+if (modalConfirm) modalConfirm.addEventListener('click', () => {
   const name = spaceNameInput.value.trim();
   if (!name && !modalAllowEmpty) return;
   if (modalCallback) modalCallback(name);
@@ -804,21 +810,23 @@ function closeEditTabModal() {
   setModalOpen(null);
 }
 
-editCancel.addEventListener('click', closeEditTabModal);
+if (editCancel) editCancel.addEventListener('click', closeEditTabModal);
 // Клик по затемнённому фону НЕ закрывает модалку: при выделении текста
 // в поле указатель уносит за окно, и «клик снаружи» бы схлопнул форму.
 // Закрытие: Enter (сохранить), «Отмена», Escape.
 
-editConfirm.addEventListener('click', () => {
+if (editConfirm) editConfirm.addEventListener('click', () => {
   if (!editTabRef) return;
   const name = editNameInput.value.trim();
   const url = editUrlInput.value.trim();
   const comment = editCommentInput.value.trim();
   if (!name && !url && !comment) return; // пустая форма — не сохраняем
   // Пустое имя/адрес — старое значение; комментарий пустой — очистить
+  const idx = allTabs.indexOf(editTabRef);
+  if (idx === -1) { closeEditTabModal(); return; } // записи нет в allTabs — не шлём index:-1
   chrome.runtime.sendMessage({
     action: 'update-tab',
-    index: allTabs.indexOf(editTabRef),
+    index: idx,
     name: name || editTabRef.name,
     url: url || editTabRef.url,
     comment,
@@ -862,9 +870,9 @@ function closeSettingsModal() {
   setModalOpen(null);
 }
 
-settingsBtn.addEventListener('click', openSettingsModal);
-settingsCloseBtn.addEventListener('click', closeSettingsModal);
-settingsModal.addEventListener('click', (e) => {
+if (settingsBtn) settingsBtn.addEventListener('click', openSettingsModal);
+if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', closeSettingsModal);
+if (settingsModal) settingsModal.addEventListener('click', (e) => {
   if (e.target === settingsModal) closeSettingsModal();
 });
 
@@ -1005,7 +1013,7 @@ function syncActivePreset() {
   });
 }
 const presetSaveBtn = document.getElementById('preset-save-btn');
-presetSaveBtn.addEventListener('click', savePresetAsNew);
+if (presetSaveBtn) presetSaveBtn.addEventListener('click', savePresetAsNew);
 
 // Экспорт/импорт пресетов: JSON-файл blatttabs-preset.json (app/type/version/data,
 // data = та же структура, что у preset.data — 6 полей). Экспорт = ТЕКУЩИЙ вид
@@ -1072,10 +1080,12 @@ function importPresetFile(file) {
   };
   reader.readAsText(file);
 }
-document.getElementById('preset-export-btn').addEventListener('click', exportPreset);
+const presetExportBtn = document.getElementById('preset-export-btn');
+if (presetExportBtn) presetExportBtn.addEventListener('click', exportPreset);
 const presetFileInput = document.getElementById('preset-file-input');
-document.getElementById('preset-import-btn').addEventListener('click', () => presetFileInput.click());
-presetFileInput.addEventListener('change', (e) => {
+const presetImportBtn = document.getElementById('preset-import-btn');
+if (presetImportBtn) presetImportBtn.addEventListener('click', () => presetFileInput.click());
+if (presetFileInput) presetFileInput.addEventListener('change', (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
@@ -1087,16 +1097,17 @@ const bgFileBtn = document.getElementById('bg-file-btn');
 const bgFileInput = document.getElementById('bg-file-input');
 const bgClearBtn = document.getElementById('bg-clear-btn');
 
-bgFileBtn.addEventListener('click', () => bgFileInput.click());
+if (bgFileBtn) bgFileBtn.addEventListener('click', () => bgFileInput.click());
 
-bgFileInput.addEventListener('change', (e) => {
+if (bgFileInput) bgFileInput.addEventListener('change', (e) => {
   const file = e.target.files[0];
   e.target.value = ''; // сброс input — тот же файл можно выбрать повторно
   if (!file) return;
   const reader = new FileReader();
   reader.onload = (event) => {
     const dataUrl = String(event.target.result || '');
-    if (dataUrl.length > 4000000) {
+    // Лимит — в БАЙТАХ (UTF-8), не в символах строки: data URL может быть не-ASCII
+    if (new Blob([dataUrl]).size > 4000000) {
       alert(t('bg_too_big'));
       return;
     }
@@ -1106,7 +1117,7 @@ bgFileInput.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
-bgClearBtn.addEventListener('click', () => {
+if (bgClearBtn) bgClearBtn.addEventListener('click', () => {
   chrome.storage.local.remove('blattam-bg-image');
   applyBackgroundImage('');
 });
@@ -1120,16 +1131,17 @@ bgClearBtn.addEventListener('click', () => {
   const fileInput = document.getElementById('bg-' + which + '-file-input');
   const clearBtn = document.getElementById('bg-' + which + '-clear-btn');
 
-  fileBtn.addEventListener('click', () => fileInput.click());
+  if (fileBtn) fileBtn.addEventListener('click', () => fileInput.click());
 
-  fileInput.addEventListener('change', (e) => {
+  if (fileInput) fileInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
     e.target.value = ''; // сброс input — тот же файл можно выбрать повторно
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = String(event.target.result || '');
-      if (dataUrl.length > 4000000) {
+      // Лимит — в БАЙТАХ (UTF-8), не в символах строки
+      if (new Blob([dataUrl]).size > 4000000) {
         alert(t('bg_too_big'));
         return;
       }
@@ -1139,7 +1151,7 @@ bgClearBtn.addEventListener('click', () => {
     reader.readAsDataURL(file);
   });
 
-  clearBtn.addEventListener('click', () => {
+  if (clearBtn) clearBtn.addEventListener('click', () => {
     chrome.storage.local.remove(key);
     applyRailBackgroundImage(which, '');
   });
@@ -1172,7 +1184,8 @@ CUST_GEO.forEach((g) => {
   const input = document.getElementById('cust-geo-' + g.id);
   if (input) input.addEventListener('input', () => {
     const val = document.getElementById('cust-geo-' + g.id + '-val');
-    if (val) val.textContent = input.value + 'px';
+    // Пустой/нечисловой ввод — не показываем «px»/«NaN» в подписи
+    if (val) val.textContent = isNaN(parseFloat(input.value)) ? '' : input.value + 'px';
     saveCustomTheme();
   });
 });
@@ -1186,7 +1199,8 @@ function custResetControl(id) {
     const input = document.getElementById('cust-geo-' + id);
     const val = document.getElementById('cust-geo-' + id + '-val');
     const def = custThemeDefault(geo.token);
-    if (input) input.value = String(parseFloat(def));
+    const defNum = parseFloat(def);
+    if (input) input.value = isNaN(defNum) ? '' : String(defNum);
     if (val) val.textContent = def;
   }
   saveCustomTheme();
@@ -1208,7 +1222,8 @@ if (custGeoResetAll) custGeoResetAll.addEventListener('click', () => {
     const input = document.getElementById('cust-geo-' + g.id);
     const val = document.getElementById('cust-geo-' + g.id + '-val');
     const def = custThemeDefault(g.token);
-    if (input) input.value = String(parseFloat(def));
+    const defNum = parseFloat(def);
+    if (input) input.value = isNaN(defNum) ? '' : String(defNum);
     if (val) val.textContent = def;
   });
   saveCustomTheme();
@@ -1240,14 +1255,15 @@ if (sfToggle) {
 // (кнопка открывает страницу GitHub Releases — обновление ручное, С4.15).
 const aboutVersion = document.getElementById('about-version');
 const checkUpdateBtn = document.getElementById('check-update-btn');
+const APP_MANIFEST = chrome.runtime.getManifest(); // один вызов — версия нужна в двух местах
 
 if (aboutVersion) {
-  aboutVersion.textContent = chrome.runtime.getManifest().version;
+  aboutVersion.textContent = APP_MANIFEST.version;
 }
 
 // Версия в левой рейке (#rail-version) — та же динамическая строка из манифеста
 const railVersion = document.getElementById('rail-version');
-if (railVersion) railVersion.textContent = chrome.runtime.getManifest().version;
+if (railVersion) railVersion.textContent = APP_MANIFEST.version;
 
 // С4.15: автообновление убрано (update_url из манифеста). Кнопка открывает страницу
 // Releases — обновление ручное: скачать свежий zip → подменить расширение (Load unpacked).
@@ -1267,6 +1283,7 @@ function openUrl(url) {
 
 // Массовое открытие: background открывает каждую вкладку (неактивно)
 function openMany(urls) {
+  if (!urls || !urls.length) return; // пустая группа / пустой выбор — без сообщения
   chrome.runtime.sendMessage({ action: 'open-many', urls: urls });
   selectedUrls.clear();
   renderTabs(searchInput.value);
@@ -1420,15 +1437,15 @@ function appendGroupBar(g, memberCount) {
   bar.appendChild(chev);
   bar.appendChild(name);
   bar.appendChild(count);
-  // ⧉ — открыть ВСЕ вкладки группы в новых вкладках браузера (hover-контрол,
-  // тот же путь, что клик по карточке — openUrl для каждой вкладки группы)
+  // ⧉ — открыть ВСЕ вкладки группы в новых вкладках браузера (hover-контрол;
+  // батч openMany — одно сообщение вместо поштучного openUrl на вкладку)
   const gopenall = document.createElement('button');
   gopenall.className = 'gopenall';
   gopenall.textContent = '\u29C9';
   gopenall.title = t('open_group_tabs');
   gopenall.addEventListener('click', (e) => {
     e.stopPropagation();
-    allTabs.filter(t => t.spaceId === g.spaceId && t.groupId === g.id).forEach(t => openUrl(t.url));
+    openMany(allTabs.filter(t => t.spaceId === g.spaceId && t.groupId === g.id).map(t => t.url));
   });
 
   bar.appendChild(gselect);
@@ -1546,9 +1563,19 @@ function appendGroupBar(g, memberCount) {
 // остаётся видимой — считается: пока своя карточка в сетке, собственная
 // шапка не вооружается; свёрнутая группа — карточек в DOM нет → 0). По нему
 // шапка/слот пустой группы принимают карточку.
+// Кэшируется по groupId: видимость карточек меняется только при рендере,
+// захвате/завершении драга и временном скрытии крайней карточки — кэш
+// сбрасывается в этих точках (gvcInvalidate), dragover дёргает кэш, а не весь DOM.
+let gvcCache = null;
+function gvcInvalidate() { gvcCache = null; }
 function groupVisibleCardCount(groupId) {
-  return [...document.querySelectorAll('#tabs-list .tab-card')]
+  if (!gvcCache) gvcCache = new Map();
+  const hit = gvcCache.get(groupId);
+  if (hit !== undefined) return hit;
+  const n = [...document.querySelectorAll('#tabs-list .tab-card')]
     .filter(c => c.style.display !== 'none' && c.__tab && c.__tab.groupId === groupId).length;
+  gvcCache.set(groupId, n);
+  return n;
 }
 
 // Сворачивание группы: запись в blattam-groups → onChanged → перерисовка.
@@ -1801,7 +1828,11 @@ async function rememberTombstones(removed) {
   const r = await chrome.storage.local.get(['blattam-deleted']);
   const list = Array.isArray(r['blattam-deleted']) ? r['blattam-deleted'] : [];
   for (const it of (removed || [])) {
-    if (it && it.url) list.push({ url: it.url, deletedAt: it.deletedAt || Date.now() });
+    if (it && it.url) {
+      const rec = { url: it.url, deletedAt: it.deletedAt || Date.now() };
+      if (it.spaceId != null) rec.spaceId = it.spaceId; // mergeTabs ключует по spaceId|url
+      list.push(rec);
+    }
   }
   await chrome.storage.local.set({ 'blattam-deleted': list.slice(-2000) });
 }
@@ -2013,7 +2044,11 @@ function appendCard(tab) {
     e.stopPropagation();
     if (selectCb.checked) selectedUrls.add(tab.url);
     else selectedUrls.delete(tab.url);
-    card.classList.toggle('selected', selectCb.checked);
+    // Класс «selected» синхронизируем у ВСЕХ карточек с тем же url (дубли):
+    // выбор хранится по url, иначе дубли показывают разное состояние
+    document.querySelectorAll('#tabs-list .tab-card').forEach((c) => {
+      if (c.__tab && c.__tab.url === tab.url) c.classList.toggle('selected', selectCb.checked);
+    });
     updateSelectionBar();
   });
 
@@ -2069,8 +2104,10 @@ function appendCard(tab) {
     nameClicks++;
     if (nameClicks === 1) {
       nameClickTimer = setTimeout(() => {
-        nameClicks = 0;
         nameClickTimer = null;
+        nameClicks = 0;
+        // Карточку перерисовали, пока тикер жил — открытие отменяем
+        if (!card.isConnected) return;
         openUrl(tab.url);
       }, 300);
     }
@@ -2133,7 +2170,10 @@ function appendCard(tab) {
     e.preventDefault();
     if (e.isTrusted) return; // trusted dragstart — нативный HTML5-драг отменён preventDefault,
     // цикл ведёт pointer-путь (см. «Pointer drag»); синтетический dragstart харнесса идёт дальше
-    e.dataTransfer.setData('text/plain', String(allTabs.indexOf(tab)));
+    // Нативный HTML5-драг отменяется preventDefault, цикл ведёт pointer-путь;
+    // синтетический dragstart харнесса идёт дальше. Пейлоад — ID вкладки:
+    // индекс в allTabs устаревает между dragstart и дропом (перерисовка)
+    e.dataTransfer.setData('text/plain', tab.id != null ? String(tab.id) : '');
     e.dataTransfer.effectAllowed = 'move';
     beginCardDrag(tab, card);
   });
@@ -2177,6 +2217,7 @@ function visibleTabs(filter = '') {
 
 function renderTabs(filter = '') {
   tabsList.innerHTML = '';
+  gvcInvalidate(); // кэш видимых карточек групп устарел — DOM перерисован
   // Счётчик корзины в подписи рейки (не зависит от списка — все ветки)
   updateTrashCount();
   // Перерисовка во время перетаскивания уносит заглушку (и заменяет карточку) —
@@ -2335,8 +2376,9 @@ function attachSpaceDrop(chip, spaceId) {
       }
       return;
     }
-    const idx = parseInt(e.dataTransfer.getData('text/plain'), 10);
-    const tab = allTabs[idx];
+    // Пейлоад драга карточки — ID вкладки: находим запись по id (индекс устаревает)
+    const dragTabId = e.dataTransfer.getData('text/plain');
+    const tab = dragTabId ? allTabs.find(t => t.id != null && String(t.id) === dragTabId) : null;
     if (tab) moveTabTo(tab, spaceId, undefined);
   });
 }
@@ -3216,7 +3258,7 @@ document.addEventListener('drop', (e) => {
     removeGhostSlot();
     return;
   }
-  const src = allTabs.find(tb => tb.id === dragSourceId);
+  const src = dragSourceId !== null ? allTabs.find(tb => tb.id === dragSourceId) : null;
   if (!src) return;
   e.preventDefault();
   placeCardToSlot(src, cursorCardAnchor(e.clientX, e.clientY));
@@ -3256,7 +3298,7 @@ if (railRight) {
   });
   railRight.addEventListener('drop', (e) => {
     if (!dragSourceUrl || dragSourceGroupId || !e.dataTransfer) return;
-    const src = allTabs.find(tb => tb.id === dragSourceId);
+    const src = dragSourceId !== null ? allTabs.find(tb => tb.id === dragSourceId) : null;
     if (!src) return;
     e.preventDefault();
     railRight.classList.remove('rail-drag-over'); // коммит — тёплый тон снят
@@ -3313,6 +3355,7 @@ function beginCardDrag(tab, cardEl, sync) {
     // перезаписан pdCreateClone целиком, клон виден; HTML5: нативный
     // drag-образ). Возврат — в endCardDrag (cardEl.style.display = '').
     cardEl.style.display = 'none';
+    gvcInvalidate(); // исходная карточка скрыта — кэш видимости групп устарел
     // Гонка: первый dragover мог попасть на шапку/слот/пустую полосу карт.области
     // группы ПЕРЕД этим таймером (заглушки ещё не существовало). Повторяем
     // состояние по dragOverTarget (зона — по её координатам), иначе свежая
@@ -3337,6 +3380,7 @@ function beginCardDrag(tab, cardEl, sync) {
 // ложных кликов.
 function endCardDrag(cardEl) {
   lastDragEndAt = Date.now();
+  gvcInvalidate(); // видимость карточек изменилась (возврат исходной) — кэш сбрасываем
   pendingGbarClickAfterDrag = true;
   dragSourceUrl = null;
   dragSourceId = null;
@@ -3391,6 +3435,7 @@ function restoreWrapHiddenCard() {
     if (dragWrapHiddenCard.isConnected) dragWrapHiddenCard.style.display = '';
     dragWrapHiddenCard = null;
     dragWrapHiddenGroup = null;
+    gvcInvalidate(); // карточка возвращена в видимость — кэш устарел
   }
 }
 
@@ -3449,7 +3494,7 @@ function syncSourceRowKeeper() {
     removeSourceRowKeeper();
     return;
   }
-  const src = allTabs.find(t => t.id === dragSourceId);
+  const src = dragSourceId !== null ? allTabs.find(t => t.id === dragSourceId) : null;
   const srcGid = src ? tabGroupOf(src) : null;
   const g = dragGhostSlot;
   const ghostVisible = !!(g && g.isConnected && g.style.display !== 'none');
@@ -3511,6 +3556,7 @@ function updateWrapHiddenCard(anchor) {
       last.style.display = 'none';
       dragWrapHiddenCard = last;
       dragWrapHiddenGroup = gid;
+      gvcInvalidate(); // крайняя карточка скрыта — кэш устарел
     }
   }
 }
@@ -3611,8 +3657,8 @@ function trackCardDragAt(clientX, clientY, targetEl) {
     if (firstRects) applyFlipFrom(firstRects);
   } else {
     restoreWrapHiddenCard(); // заглушка не вставлена — скрытую карточку вернуть
+    syncSourceRowKeeper(); // заглушка не переезжала — всё равно пересчёт холдеров
   }
-  syncSourceRowKeeper(); // заглушка переехала (или осталась) — пересчёт холдеров
   return true;
 }
 
@@ -3688,7 +3734,7 @@ function commitCardDropAt(clientX, clientY) {
   if (!dragSourceUrl || dragSourceGroupId) return null;
   const t = document.elementFromPoint(clientX, clientY);
   if (!t || !t.closest) return null;
-  const src = allTabs.find(tb => tb.id === dragSourceId);
+  const src = dragSourceId !== null ? allTabs.find(tb => tb.id === dragSourceId) : null;
   if (!src) return null;
   const moveIntoGroup = (gid) => {
     const batch = dragBatchUrls && dragBatchUrls.length > 1 ? dragBatchUrls : null;
@@ -3872,8 +3918,10 @@ function pdFinishClone(rect, ms) {
   clone.style.width = rect.width + 'px';
   clone.style.height = rect.height + 'px';
   clone.style.opacity = '0';
-  clone.addEventListener('transitionend', (ev) => { if (ev.propertyName === 'transform') finish(); });
-  setTimeout(finish, ms + 80); // fallback: remove even if transitionend does not fire
+  const fbTimer = setTimeout(finish, ms + 80); // fallback: remove even if transitionend does not fire
+  clone.addEventListener('transitionend', (ev) => {
+    if (ev.propertyName === 'transform') { clearTimeout(fbTimer); finish(); }
+  });
 }
 
 function pdTeardown() {
@@ -4436,7 +4484,8 @@ function startRename(tab, nameEl, body) {
     done = true;
     const newName = input.value.trim();
     if (save && newName && newName !== tab.name) {
-      chrome.runtime.sendMessage({ action: 'rename-tab', index: allTabs.indexOf(tab), name: newName });
+      const idx = allTabs.indexOf(tab);
+      if (idx !== -1) chrome.runtime.sendMessage({ action: 'rename-tab', index: idx, name: newName });
     }
     renderTabs(searchInput.value);
   };
@@ -4460,12 +4509,14 @@ function updateSelectionBar() {
 
 
 
-openSelectedBtn.addEventListener('click', () => {
-  const urls = allTabs.filter(t => selectedUrls.has(t.url)).map(t => t.url);
+if (openSelectedBtn) openSelectedBtn.addEventListener('click', () => {
+  // Фильтр по активному пространству: выбор хранится по url, дубли того же url
+  // в других пространствах открывать не должны
+  const urls = allTabs.filter(t => selectedUrls.has(t.url) && t.spaceId === activeSpaceId).map(t => t.url);
   openMany(urls);
 });
 
-clearSelectionBtn.addEventListener('click', () => {
+if (clearSelectionBtn) clearSelectionBtn.addEventListener('click', () => {
   selectedUrls.clear();
   renderTabs(searchInput.value);
 });
@@ -4476,7 +4527,7 @@ clearSelectionBtn.addEventListener('click', () => {
 // хранится по url, но в корзину уходит только ВИДИМОЕ — записи активного
 // пространства (spaceId === activeSpaceId); дубли того же url в других
 // пространствах не затрагиваются.
-deleteSelectedBtn.addEventListener('click', () => {
+if (deleteSelectedBtn) deleteSelectedBtn.addEventListener('click', () => {
   if (selectedUrls.size === 0) return;
   sendTabsToTrash(allTabs.filter(t => selectedUrls.has(t.url) && t.spaceId === activeSpaceId));
 });
@@ -4623,8 +4674,10 @@ function renderHotkeyRows() {
     const combos = hotkeyConfig[action] || [];
     const val = box.querySelector('.hk-val');
     const clearBtn = box.querySelector('.hk-clear');
-    val.textContent = combos.length ? combos.map(hotkeyComboDisplay).join(' · ') : t('hk_none');
-    val.classList.toggle('hk-empty', !combos.length);
+    if (val) {
+      val.textContent = combos.length ? combos.map(hotkeyComboDisplay).join(' · ') : t('hk_none');
+      val.classList.toggle('hk-empty', !combos.length);
+    }
     if (clearBtn) clearBtn.style.display = combos.length ? '' : 'none';
   });
 }
@@ -4697,7 +4750,7 @@ function applyHotkeyConfig(stored) {
 }
 // Init — ПОСЛЕ готовности языка (loadLang): строки показывают t('hk_none')
 // и зависят от I18N_LANG.
-loadLang().then(() => chrome.storage.local.get(['blattam-hotkeys'], (r) => applyHotkeyConfig(r['blattam-hotkeys'])));
+loadLang().then(() => chrome.storage.local.get(['blattam-hotkeys'], (r) => applyHotkeyConfig(r['blattam-hotkeys']))).catch(() => {});
 
 document.addEventListener('keydown', (e) => {
   // Модалка работает сама — не перехватываем
@@ -4735,7 +4788,14 @@ document.addEventListener('keydown', (e) => {
   // Быстрый поиск: любая буква (лат/кир, с Shift или без) — в поиск,
   // вспышка буквы в центре. Цифры и символы не обрабатываются.
   if (quickSearchOn && e.key.length === 1 && /^[\p{L}]$/u.test(e.key)) {
-    searchInput.value += e.key;
+    // В поле есть выделение — ЗАМЕНЯЕМ его, а не дописываем букву в конец
+    const selS = searchInput.selectionStart, selE = searchInput.selectionEnd;
+    if (selS != null && selE != null && selS !== selE) {
+      searchInput.value = searchInput.value.slice(0, selS) + e.key + searchInput.value.slice(selE);
+      searchInput.selectionStart = searchInput.selectionEnd = selS + e.key.length;
+    } else {
+      searchInput.value += e.key;
+    }
     renderTabs(searchInput.value);
     qsFlash(e.key);
     e.preventDefault();
@@ -4789,8 +4849,19 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       if (groupsEmptied) chrome.storage.sync.set({ 'blattam-groups': allGroups });
       // Реордер (набор URL тот же, изменился только порядок) — выбор и активная
       // карточка завязаны на URL, поэтому переживают перерисовку
-      const sameUrlSet = oldTabs.length === newTabs.length &&
-        oldTabs.map(t => t.url).sort().join('|') === newTabs.map(t => t.url).sort().join('|');
+      // Сравнение наборов URL — через multiset-счётчики (Map), а не склейку
+      // через '|': дубли одного url в разных пространствах не должны
+      // давать ложное совпадение порядка/состава
+      const sameUrlSet = oldTabs.length === newTabs.length && (() => {
+        const cnt = new Map();
+        oldTabs.forEach(t => cnt.set(t.url, (cnt.get(t.url) || 0) + 1));
+        for (const t of newTabs) {
+          const n = cnt.get(t.url) || 0;
+          if (!n) return false;
+          cnt.set(t.url, n - 1);
+        }
+        return true;
+      })();
       allTabs = newTabs;
       if (!sameUrlSet) selectedUrls.clear(); // набор вкладок изменился — сброс выбора
       renderTabs(searchInput.value);
@@ -4807,10 +4878,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     // В драге рейки не перерисовываем (заглушка уйдёт из DOM) — dragend
     // перерисует.
     if (changes['blattam-browser-tabs']) {
-      if (dragSourceBrowserTab) return;
-      browserTabs = changes['blattam-browser-tabs'].newValue || [];
-      renderBrowserTabs();
-      return;
+      // При активном драге рейки пропускаем ТОЛЬКО эту ветку (заглушка уйдёт
+      // из DOM — dragend перерисует); общий return раньше прерывал и остальные
+      // ветки local-области (фон/тема/пресеты и т.д.)
+      if (!dragSourceBrowserTab) {
+        browserTabs = changes['blattam-browser-tabs'].newValue || [];
+        renderBrowserTabs();
+      }
     }
     // «Фон»: применяем/снимаем картинку как при записи из настроек, так и
     // при внешнем изменении (другое окно расширения); идемпотентно,
@@ -4889,7 +4963,8 @@ document.getElementById('export-btn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   a_click(url, `blatt-tabs-backup-${new Date().toISOString().slice(0, 10)}.json`);
-  URL.revokeObjectURL(url);
+  // Ревокаем отложенно: скачивание ещё читает blob-URL (синхронный revoke мог оборвать его)
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 function a_click(url, download) {
@@ -5303,7 +5378,10 @@ function onBtDragEnd() {
   btDragItem = null;
   setRailDragClass(false); // снять пометку драга рейки (CSS hover-подавление)
   clearGbarArms(); // снятие тёплой арма шапки группы — при любом завершении драга
-  if (!btDropCommitted) pendingBtClickAfterDrag = false; // драг отменён — ложного клика не будет
+  // Драг отменён — ложного клика по рейке не будет. Флаги целей (карточка/
+  // чип/шапка) НЕ сбрасываем: их гасит следующий ложный клик, а настоящий
+  // клик предшествуется mousedown (слушатель строки 3130 снимает все флаги).
+  if (!btDropCommitted) pendingBtClickAfterDrag = false;
   btDropCommitted = false;
   if (dragBrowserTabGhost && dragBrowserTabGhost.isConnected) dragBrowserTabGhost.remove();
   dragBrowserTabGhost = null;
@@ -5391,7 +5469,7 @@ function commitBtRailMove(src) {
   // уже ПОСЛЕ cleanup pointer-пути, где заглушка снята — читать DOM-позицию в
   // микрозадаче pointer-путь прочёл бы index источника (no-op). HTML5-путь не
   // тронут: там ghostPos и есть индекс (источник не двигался)
-  const ghostPos = typeof btGhostIndex === 'function' ? btGhostIndex() : 0;
+  const ghostPos = btGhostIndex();
   btDropCommitted = true;
   // Снимаем guard ДО записи: onChanged (мок) перерисует рейку сразу
   dragSourceBrowserTab = null;
@@ -5399,7 +5477,7 @@ function commitBtRailMove(src) {
   if (chrome.tabs.query) {
     (async () => {
       const tabs = await new Promise((res) =>
-        chrome.tabs.query({ windowId: src.windowId }, (ts) => res(ts || [])));
+        chrome.tabs.query(src.windowId != null ? { windowId: src.windowId } : {}, (ts) => res(ts || [])));
       const others = tabs.filter(t => t && t.id !== src.id);
       let count = 0, target = others.length;
       for (let i = 0; i < others.length; i++) {
@@ -5658,7 +5736,11 @@ function btlCancelState(p) {
   railPointerPress = false;
   dragSourceBrowserTab = null;
   btDragItem = null;
-  pendingBtClickAfterDrag = false; // драг отменён — ложного клика не будет
+  // Драг отменён — сбрасываем все четыре флага ложных кликов (их вооружает onBtDragStart)
+  pendingBtClickAfterDrag = false;
+  pendingCardClickAfterDrag = false;
+  pendingChipClickAfterDrag = false;
+  pendingGbarClickAfterDrag = false;
   if (dragBrowserTabGhost && dragBrowserTabGhost.isConnected) dragBrowserTabGhost.remove();
   dragBrowserTabGhost = null;
   removeGhostSlot(); // центральная заглушка (рейка → центр) при отмене
@@ -5997,7 +6079,7 @@ loadLang().then(function () {
   loadData();
   loadBrowserTabs();
   loadTrash(); // корзина: состояние + счётчик рейки
-});
+}).catch(function () { /* язык не загрузился — i18n работает на дефолтах */ });
 
 // === Аккаунт (левая рейка, низ): GitHub — вход и синхронизация ===
 // Слот .rail-accounts .slot — кнопка #account-slot. Состояния:
@@ -6095,8 +6177,12 @@ loadLang().then(function () {
   // обычной вкладкой и показываем код в подписи. Успех придёт сам
   // (storage.onChanged → refreshAccount).
   let devPollTimer = null;
+  let devRestartTimer = null; // таймер возобновления поллинга после slow_down
+  let devCodeTimer = null;    // таймер скрытия кода устройства (по expires_at)
   function stopDevicePolling() {
     if (devPollTimer) { clearInterval(devPollTimer); devPollTimer = null; }
+    if (devRestartTimer) { clearTimeout(devRestartTimer); devRestartTimer = null; }
+    if (devCodeTimer) { clearTimeout(devCodeTimer); devCodeTimer = null; }
   }
   // Поллинг ведёт СТРАНИЦА (service worker умирает; живая страница — нет).
   // Каждое сообщение будит SW, он делает один шаг поллинга и сохраняет
@@ -6123,8 +6209,12 @@ loadLang().then(function () {
           setAccountSub(t('account_slow_down'));
           stopDevicePolling();
           const nextInterval = res.interval || intervalS;
-          setTimeout(function () { startDevicePolling(nextInterval, expiresAt); },
-                     res.wait_ms || 30000);
+          // Таймер возобновления — в devRestartTimer: stopDevicePolling
+          // (успех/истечение/внешняя остановка) отменяет и его
+          devRestartTimer = setTimeout(function () {
+            devRestartTimer = null;
+            startDevicePolling(nextInterval, expiresAt);
+          }, res.wait_ms || 30000);
           return;
         }
         if (res.inactive) {
@@ -6152,9 +6242,12 @@ loadLang().then(function () {
       showDeviceCode(res.user_code);
       startDevicePolling(res.interval, res.expires_at);
       // Код живёт до expires_at (GitHub даёт ~15 минут) — потом возвращаем
-      // подпись к обычному виду
-      setTimeout(function () { hideDeviceCode(); refreshAccount(); },
-                 Math.max(10000, (res.expires_at || Date.now() + 300000) - Date.now()));
+      // подпись к обычному виду. Таймер — в devCodeTimer: успешный вход
+      // (res.connected → stopDevicePolling) отменяет его
+      devCodeTimer = setTimeout(function () {
+        devCodeTimer = null;
+        hideDeviceCode(); refreshAccount();
+      }, Math.max(10000, (res.expires_at || Date.now() + 300000) - Date.now()));
     });
   }
 
@@ -6288,21 +6381,21 @@ loadLang().then(function () {
     setModalOpen(null);
   }
 
-  ghClose.addEventListener('click', closeGitHubModal);
-  ghModal.addEventListener('click', (e) => {
+  if (ghClose) ghClose.addEventListener('click', closeGitHubModal);
+  if (ghModal) ghModal.addEventListener('click', (e) => {
     if (e.target === ghModal) closeGitHubModal();
   });
   document.addEventListener('keydown', (e) => {
-    if (ghModal.classList.contains('open') && e.key === 'Escape') closeGitHubModal();
+    if (ghModal && ghModal.classList.contains('open') && e.key === 'Escape') closeGitHubModal();
   });
 
-  ghConnect.addEventListener('click', () => startDeviceFlowLogin());
+  if (ghConnect) ghConnect.addEventListener('click', () => startDeviceFlowLogin());
 
   // «Проверить ещё раз» — немедленный повтор verify (авто-retry и так
   // крутится каждые 30 с; кнопка — ручное ускорение)
-  ghRetry.addEventListener('click', () => { refreshAccount(); renderGitHubModal(); });
+  if (ghRetry) ghRetry.addEventListener('click', () => { refreshAccount(); renderGitHubModal(); });
 
-  ghSync.addEventListener('click', () => {
+  if (ghSync) ghSync.addEventListener('click', () => {
     chrome.runtime.sendMessage({ action: 'sync-now' }, (res) => {
       const ok = !!(res && (res.pulled || res.pushed));
       ghStatusSet(ok ? t('account_sync_done')
@@ -6313,7 +6406,7 @@ loadLang().then(function () {
     });
   });
 
-  ghClear.addEventListener('click', () => {
+  if (ghClear) ghClear.addEventListener('click', () => {
     if (!confirm(t('github_clear_confirm'))) return;
     chrome.runtime.sendMessage({ action: 'clear-cloud' }, () => {
       ghStatusSet(t('github_cleared'));
@@ -6321,7 +6414,7 @@ loadLang().then(function () {
     });
   });
 
-  ghDisconnect.addEventListener('click', () => {
+  if (ghDisconnect) ghDisconnect.addEventListener('click', () => {
     // токен исчезнет из storage → onChanged ниже перерисует рейку и модалку
     chrome.runtime.sendMessage({ action: 'disconnect-github' });
   });
