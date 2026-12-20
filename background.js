@@ -24,7 +24,12 @@ async function fetchGitHub(url, opts, tries) {
     const ctrl = new AbortController();
     const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
     try {
-      return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      const response = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      if ((response.status === 429 || response.status >= 500) && i !== tries - 1) {
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+        continue;
+      }
+      return response;
     } catch (e) {
       if (i === tries - 1) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
@@ -36,6 +41,7 @@ async function fetchGitHub(url, opts, tries) {
 
 // Обмен OAuth code на access token (POST github.com/login/oauth/access_token).
 async function exchangeGitHubCode(code, redirectUri) {
+  if (redirectUri !== chrome.identity.getRedirectURL()) throw new Error('redirect_uri mismatch');
   const clientId = chrome.runtime.getManifest().oauth2.client_id;
   const timeoutMs = (typeof self !== 'undefined' && self.__fetchTimeoutMs) || 10000;
   const ctrl = new AbortController();
@@ -221,7 +227,13 @@ async function deviceFlowPollStep() {
   })();
   return devicePollInFlight;
 }
-async function deviceFlowStart() {
+let deviceFlowStartInFlight = null;
+function deviceFlowStart() {
+  if (deviceFlowStartInFlight) return deviceFlowStartInFlight;
+  deviceFlowStartInFlight = deviceFlowStartInner().finally(() => { deviceFlowStartInFlight = null; });
+  return deviceFlowStartInFlight;
+}
+async function deviceFlowStartInner() {
   // REUSE: активный неистёкший код переиспользуем — каждый новый код
   // давит на rate-limit (slow_down) сильнее
   const existingState = await chrome.storage.local.get(DEVICE_FLOW_KEY);
@@ -282,23 +294,22 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     // Тот же единый шаг, что и у страницы (deviceFlowPollStep): аларм не
     // дублирует параллельный запрос страницы и не уходит раньше
     // минимального интервала (next_poll_at); истечение кода чистит state.
-    deviceFlowPollStep();
+    deviceFlowPollStep().catch((e) => console.error('deviceFlowPollStep failed:', e));
     return;
   }
   if (alarm.name === SYNC_ALARM) {
     chrome.alarms.clear(SYNC_ALARM); // one-shot — снимаем явный clear
-    pushToGitHub();
+    pushToGitHub().catch((e) => console.error('pushToGitHub failed:', e));
   }
 });
 
-// Отключение: сбрасываем кэш identity + локальный токен (Gist остаётся).
+// Отключение: сбрасываем локальный токен (Gist остаётся).
 async function disconnectGitHub() {
-  await chrome.storage.local.get('github-token').then((r) => {
-    const t = r['github-token'];
-    if (t) chrome.identity.removeCachedAuthToken({ token: t });
-  });
   await chrome.storage.local.remove('github-token');
   await chrome.storage.local.remove('blattam-github-login');
+  await chrome.storage.local.remove('blattam-auth-scope');
+  await chrome.storage.local.remove('github-auth-error');
+  await chrome.storage.local.remove(GIST_ID_KEY);
   await chrome.storage.local.remove(DEVICE_FLOW_KEY);
   chrome.alarms.clear(DEVICE_ALARM);
   return true;
@@ -376,6 +387,7 @@ function migrateTabsToLocalStorage() {
       await chrome.storage.sync.remove(STORAGE_KEY);
     }
   })();
+  tabsMigrated.catch(() => { tabsMigrated = null; });
   return tabsMigrated;
 }
 
@@ -566,8 +578,8 @@ async function deleteSpace(spaceId) {
   const removedTabs = tabs.filter(t => t.spaceId === spaceId);
   const keptTabs = tabs.filter(t => t.spaceId !== spaceId);
 
-  await saveSpaces(remaining);
   if (removedTabs.length > 0) await removeTabsToTrash(removedTabs, keptTabs);
+  await saveSpaces(remaining);
   await saveGroups(keptGroups);
 
   // blattam-last-space на удалённом пространстве — переключить на цель
@@ -791,7 +803,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     // Писатель проставил метку в той же записи (applySyncPayload) — не
     // перетираем: иначе pull сразу делал бы локальные данные «свежее»
     // (вечное «Local is ahead» возвращалось бы через собственную запись)
-    chrome.storage.local.set({ [UPDATED_AT_KEY]: Date.now() });
+    Promise.resolve(chrome.storage.local.set({ [UPDATED_AT_KEY]: Date.now() })).catch((e) => console.error('chrome.storage.local.set failed:', e));
   }
   if (isDataChange && (areaName !== 'local' || STORAGE_KEY in changes)) {
     // Эхо pull: записи pull'а содержат метку UPDATED_AT_KEY (applySyncPayload
@@ -825,12 +837,11 @@ async function createGroup(spaceId, name) {
 async function deleteGroup(groupId) {
   const groups = await loadGroups();
   if (!groups.some(g => g.id === groupId)) return;
-  await saveGroups(groups.filter(g => g.id !== groupId));
-
   const tabs = await loadTabs();
   const removed = tabs.filter(t => t.groupId === groupId);
   const kept = tabs.filter(t => t.groupId !== groupId);
   if (removed.length > 0) await removeTabsToTrash(removed, kept);
+  await saveGroups(groups.filter(g => g.id !== groupId));
 }
 
 // === Вкладки ===
@@ -840,12 +851,19 @@ async function saveCurrentTab(name, spaceId) {
   const current = await new Promise(resolve => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => resolve(tabs[0]));
   });
-  if (!current || (current.url || '').startsWith('chrome://')) return;
+  if (!current) return { ok: false, reason: 'no-tab' };
+  if (!isSafeOpenUrl(current.url)) return { ok: false, reason: 'bad-url' };
 
-  const sid = spaceId != null ? spaceId : await resolveDefaultSpaceId();
+  let sid;
+  if (spaceId != null) {
+    const spaces = await ensureSpaces();
+    sid = spaces.some(s => s.id === spaceId) ? spaceId : await resolveDefaultSpaceId();
+  } else {
+    sid = await resolveDefaultSpaceId();
+  }
   const tabs = await loadTabs();
   // Дубль по URL + пространство — пропускаем
-  if (tabs.some(t => t.url === current.url && t.spaceId === sid)) return;
+  if (tabs.some(t => t.url === current.url && t.spaceId === sid)) return { ok: false, reason: 'duplicate' };
 
   // Фавикон: URL вкладки (tabs.favIconUrl) — храним как есть, если он есть
   // (data: URL тоже допустим). Пустой/отсутствующий → поле не ставим
@@ -862,6 +880,7 @@ async function saveCurrentTab(name, spaceId) {
     updatedAt: Date.now()
   });
   await saveTabs(tabs);
+  return { ok: true };
 }
 
 async function addTab(name, url, spaceId) {
@@ -889,12 +908,14 @@ async function openTab(tabIndex) {
   const tab = tabs[tabIndex];
   if (!tab) return;
   if (!isSafeOpenUrl(tab.url)) return; // С2.7: небезопасный URL не открываем
-  chrome.tabs.create({ url: tab.url, active: true });
+  Promise.resolve(chrome.tabs.create({ url: tab.url, active: true })).catch((e) => console.error('chrome.tabs.create failed:', e));
 }
 
 async function deleteTab(tabIndex) {
   const tabs = await loadTabs();
-  tabs.splice(tabIndex, 1);
+  const idx = Number(tabIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= tabs.length) return;
+  tabs.splice(idx, 1);
   await saveTabs(tabs);
 }
 
@@ -1015,135 +1036,115 @@ async function updateTab(tabIndex, name, url, comment) {
 
 // === Сообщения ===
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+let mutationChain = Promise.resolve();
+function enqueueMutation(fn) {
+  const run = mutationChain.then(fn, fn);
+  mutationChain = run.then(() => {}, () => {});
+  return run;
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || typeof msg.action !== 'string') return false;
   switch (msg.action) {
     // Вкладки
     case 'add-tab':
-      return addTab(msg.name, msg.url, msg.spaceId);
+      return enqueueMutation(() => addTab(msg.name, msg.url, msg.spaceId)).catch((e) => { console.error('add-tab failed:', e); return null; });
     case 'save-current':
-      return saveCurrentTab(msg.name, msg.spaceId);
+      return enqueueMutation(() => saveCurrentTab(msg.name, msg.spaceId)).catch((e) => { console.error('save-current failed:', e); return null; });
     case 'open':
-      return openTab(msg.index);
+      return openTab(msg.index).catch((e) => { console.error('open failed:', e); return null; });
     // Открыть одну сохранённую вкладку (view-путь) — создаёт браузерную вкладку
     case 'open-one':
-      if (isSafeOpenUrl(msg.url)) chrome.tabs.create({ url: msg.url, active: true });
+      if (isSafeOpenUrl(msg.url)) Promise.resolve(chrome.tabs.create({ url: msg.url, active: true })).catch((e) => console.error('chrome.tabs.create failed:', e));
       return Promise.resolve();
     // Массовое открытие: открывает each saved tab (неактивно);
     // С2.7: небезопасные URL из массива отбрасываются
     case 'open-many':
       for (const url of (msg.urls || []).filter((u) => isSafeOpenUrl(u))) {
-        chrome.tabs.create({ url, active: false });
+        Promise.resolve(chrome.tabs.create({ url, active: false })).catch((e) => console.error('chrome.tabs.create failed:', e));
       }
       return Promise.resolve();
     case 'delete':
-      return deleteTab(msg.index);
+      return enqueueMutation(() => deleteTab(msg.index)).catch((e) => { console.error('delete failed:', e); return null; });
     case 'move-tab':
-      return moveTab(msg.index, msg.spaceId, msg.groupId);
+      return enqueueMutation(() => moveTab(msg.index, msg.spaceId, msg.groupId)).catch((e) => { console.error('move-tab failed:', e); return null; });
     case 'rename-tab':
-      return renameTab(msg.index, msg.name);
+      return enqueueMutation(() => renameTab(msg.index, msg.name)).catch((e) => { console.error('rename-tab failed:', e); return null; });
     case 'reorder-tab':
-      return reorderTab(msg.fromIndex, msg.toIndex, msg.side);
+      return enqueueMutation(() => reorderTab(msg.fromIndex, msg.toIndex, msg.side)).catch((e) => { console.error('reorder-tab failed:', e); return null; });
     case 'place-tab':
-      return placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId, msg.id, msg.anchorId);
+      return enqueueMutation(() => placeTab(msg.index, msg.anchorIndex, msg.side, msg.groupId, msg.id, msg.anchorId)).catch((e) => { console.error('place-tab failed:', e); return null; });
     case 'place-tabs':
-      return placeTabs(msg.urls, msg.anchorUrl, msg.side, msg.groupId);
+      return enqueueMutation(() => placeTabs(msg.urls, msg.anchorUrl, msg.side, msg.groupId)).catch((e) => { console.error('place-tabs failed:', e); return null; });
     case 'update-tab':
-      return updateTab(msg.index, msg.name, msg.url, msg.comment);
+      return enqueueMutation(() => updateTab(msg.index, msg.name, msg.url, msg.comment)).catch((e) => { console.error('update-tab failed:', e); return null; });
 
     // Пространства (асинхронный ответ: возвращаем Promise, канал остаётся открытым)
-    case 'create-space': {
-      const p = createSpace(msg.name).then((result) => { sendResponse(result); return result; });
-      return p;
-    }
-    case 'delete-space': {
-      const p = deleteSpace(msg.id).then(() => { sendResponse(true); return true; });
-      return p;
-    }
-    case 'rename-space': {
-      const p = renameSpace(msg.id, msg.name).then(() => { sendResponse(true); return true; });
-      return p;
-    }
+    case 'create-space':
+      return enqueueMutation(() => createSpace(msg.name)).catch((e) => { console.error('create-space failed:', e); return null; });
+    case 'delete-space':
+      return enqueueMutation(() => deleteSpace(msg.id)).then(() => true).catch((e) => { console.error('delete-space failed:', e); return null; });
+    case 'rename-space':
+      return enqueueMutation(() => renameSpace(msg.id, msg.name)).then(() => true).catch((e) => { console.error('rename-space failed:', e); return null; });
 
     // Группы
-    case 'create-group': {
-      const p = createGroup(msg.spaceId, msg.name).then((result) => { sendResponse(result); return result; });
-      return p;
-    }
-    case 'delete-group': {
-      const p = deleteGroup(msg.id).then(() => { sendResponse(true); return true; });
-      return p;
-    }
+    case 'create-group':
+      return enqueueMutation(() => createGroup(msg.spaceId, msg.name)).catch((e) => { console.error('create-group failed:', e); return null; });
+    case 'delete-group':
+      return enqueueMutation(() => deleteGroup(msg.id)).then(() => true).catch((e) => { console.error('delete-group failed:', e); return null; });
 
-    case 'get-token': {
-      const p = getGitHubToken().then((token) => { sendResponse(token); return token; });
-      return p;
-    }
-    case 'oauth-exchange': {
-      const p = exchangeGitHubCode(msg.code, msg.redirectUri)
-        .then((token) => { sendResponse(token); return token; })
-        .catch((e) => {
-          console.error('GitHub exchange failed:', e.message);
-          chrome.storage.local.set({ 'github-auth-error': e.message });
-          sendResponse(null);
-          return null;
-        });
-      return p;
-    }
-    case 'device-flow-start': {
-      const p = deviceFlowStart()
-        .then((res) => { sendResponse(res); return res; })
-        .catch((e) => {
-          console.error('GitHub device flow failed:', e.message);
-          chrome.storage.local.set({ 'github-auth-error': e.message });
-          sendResponse(null);
-          return null;
-        });
-      return p;
-    }
-    case 'device-flow-poll': {
+    case 'get-token':
+      return getGitHubToken().catch((e) => { console.error('get-token failed:', e); return null; });
+    case 'oauth-exchange':
+      return exchangeGitHubCode(msg.code, msg.redirectUri).catch((e) => {
+        console.error('GitHub exchange failed:', e.message);
+        Promise.resolve(chrome.storage.local.set({ 'github-auth-error': e.message })).catch((err) => console.error('chrome.storage.local.set failed:', err));
+        return null;
+      });
+    case 'device-flow-start':
+      return deviceFlowStart().catch((e) => {
+        console.error('GitHub device flow failed:', e.message);
+        Promise.resolve(chrome.storage.local.set({ 'github-auth-error': e.message })).catch((err) => console.error('chrome.storage.local.set failed:', err));
+        return null;
+      });
+    case 'device-flow-poll':
       // Единый шаг с алармом (deviceFlowPollStep): in-flight guard +
       // next_poll_at — параллельные вызовы не удваивают запрос и не уходят
       // раньше минимального интервала (вопрос Astra 6.3,
       // Входящие/BlatTabs-GitHub-review)
-      const p = (async () => {
+      return (async () => {
         const res = await deviceFlowPollStep();
         return { ok: true, ...res };
-      })();
-      return p;
-    }
-    case 'disconnect-github': {
-      const p = disconnectGitHub().then((res) => { sendResponse(res); return res; });
-      return p;
-    }
-    case 'verify-github': {
-      const p = (async () => {
+      })().catch((e) => { console.error('device-flow-poll failed:', e); return null; });
+    case 'disconnect-github':
+      return enqueueMutation(() => disconnectGitHub()).catch((e) => { console.error('disconnect-github failed:', e); return null; });
+    case 'verify-github':
+      return (async () => {
         const user = await verifyGitHubToken();
         if (user && !user.error) return { success: true, user };
         // Токен есть, но API недоступен / токен недействителен — error для UI
         return { success: false, token_present: !!(await getGitHubToken()),
                  error: (user && user.error) || 'no-response' };
-      })().then((res) => { sendResponse(res); return res; });
-      return p;
-    }
-    case 'clear-cloud': {
-      const p = clearCloudData().then(res => { sendResponse(res); return res; });
-      return p;
-    }
-    case 'check-sync-status': {
-      const p = (async () => {
+      })().catch((e) => { console.error('verify-github failed:', e); return null; });
+    case 'clear-cloud':
+      return enqueueMutation(() => clearCloudData()).catch((e) => { console.error('clear-cloud failed:', e); return null; });
+    case 'check-sync-status':
+      return (async () => {
         const token = await getGitHubToken();
         const storage = await chrome.storage.local.get(GIST_ID_KEY);
         const gistId = storage[GIST_ID_KEY];
         if (!token || !gistId) return 'disconnected';
-        
+
         try {
           const response = await fetchGitHub(`https://api.github.com/gists/${gistId}`, { headers: { Authorization: `Bearer ${token}` } });
+          if (!response.ok) return 'unknown';
           const remoteData = await response.json();
           // С2.10: пустой gist (clear-cloud) — статус unknown, JSON.parse('') не падаем
           const raw = remoteData.files && remoteData.files['sync.json'] && remoteData.files['sync.json'].content;
           if (!raw || !raw.trim()) return 'unknown';
           const remotePayload = JSON.parse(raw);
           if (!remotePayload || !Array.isArray(remotePayload.tabs)) return 'unknown';
+          if (typeof remotePayload.updatedAt !== 'number') return 'unknown';
           const local = await getSyncPayload();
 
           if (local.updatedAt > remotePayload.updatedAt + 1000) return 'ahead';
@@ -1153,18 +1154,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           console.error('check-sync-status failed:', e);
           return 'unknown';
         }
-      })().then(res => { sendResponse(res); return res; });
-      return p;
-    }
-    case 'sync-now': {
-      const p = (async () => {
+      })().catch((e) => { console.error('check-sync-status failed:', e); return null; });
+    case 'sync-now':
+      return enqueueMutation(async () => {
         const pull = await pullFromGitHub();
         const push = await pushToGitHub();
         return { pulled: !!(pull && pull.pulled), pushed: !!(push && push.ok),
                  error: (push && !push.ok && push.error) || (pull && !pull.ok && pull.error) || null };
-      })().then(res => { sendResponse(res); return res; });
-      return p;
-    }
+      }).catch((e) => { console.error('sync-now failed:', e); return null; });
 
     default:
       return false;
@@ -1179,9 +1176,9 @@ async function clearCloudData() {
   if (!token || !gistId) return false;
 
   try {
-    await fetchGitHub(`https://api.github.com/gists/${gistId}`, {
+    const response = await fetchGitHub(`https://api.github.com/gists/${gistId}`, {
       method: 'PATCH',
-      headers: { 
+      headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
@@ -1189,6 +1186,7 @@ async function clearCloudData() {
         files: { 'sync.json': { content: '' } }
       })
     });
+    if (!response.ok) return false;
     return true;
   } catch (e) {
     console.error('clearCloudData failed:', e);
@@ -1204,7 +1202,7 @@ chrome.commands.onCommand.addListener((command) => {
   if (command !== 'save-tab') return;
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0];
-    if (tab) saveCurrentTab(tab.title || '');
+    if (tab) saveCurrentTab(tab.title || '').catch((e) => console.error('saveCurrentTab failed:', e));
   });
 });
 
@@ -1279,7 +1277,7 @@ function isStartpageTab(tab) {
 }
 function hijackStartpageToView(tabId, tab) {
   if (!isStartpageTab(tab)) return;
-  chrome.tabs.update(tabId, { url: chrome.runtime.getURL('view.html') });
+  Promise.resolve(chrome.tabs.update(tabId, { url: chrome.runtime.getURL('view.html') })).catch((e) => console.error('chrome.tabs.update failed:', e));
 }
 // скобочная нотация — TestCleanup сканирует background.js по строкам
 if (chrome.tabs && chrome.tabs.onCreated) {

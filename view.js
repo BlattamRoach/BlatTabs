@@ -568,6 +568,7 @@ function migrateTabsToLocalStorage() {
 
 function loadData() {
   (async () => {
+    try {
     await migrateTabsToLocalStorage(); // ДО первого рендера: вкладки — из local
     const localData = await chrome.storage.local.get(['blattam-tabs']);
     const result = await chrome.storage.sync.get(['blattam-spaces', 'blattam-groups', 'blattam-last-space', 'blattam-folders']);
@@ -625,6 +626,14 @@ function loadData() {
     }
     renderSpaces();
     renderTabs();
+    } catch (err) {
+      console.error(err);
+      allTabs = [];
+      allSpaces = [];
+      allGroups = [];
+      renderSpaces();
+      renderTabs();
+    }
   })();
 }
 
@@ -820,6 +829,11 @@ if (editConfirm) editConfirm.addEventListener('click', () => {
   const name = editNameInput.value.trim();
   const url = editUrlInput.value.trim();
   const comment = editCommentInput.value.trim();
+  if (url) {
+    let urlOk = false;
+    try { const pu = new URL(url); urlOk = pu.protocol === 'http:' || pu.protocol === 'https:'; } catch (_) {}
+    if (!urlOk) return; // не-http(s) адрес — не шлём и модалку не закрываем
+  }
   if (!name && !url && !comment) return; // пустая форма — не сохраняем
   // Пустое имя/адрес — старое значение; комментарий пустой — очистить
   const idx = allTabs.indexOf(editTabRef);
@@ -839,6 +853,14 @@ if (editConfirm) editConfirm.addEventListener('click', () => {
     if (e.key === 'Enter') editConfirm.click();
     if (e.key === 'Escape') editCancel.click();
   });
+});
+
+// Escape — закрыть (отдельный слушатель: глобальный keydown байлит при открытой модалке)
+document.addEventListener('keydown', (e) => {
+  if (spaceModal.classList.contains('open') && e.key === 'Escape') closeSpaceModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (editTabModal.classList.contains('open') && e.key === 'Escape') closeEditTabModal();
 });
 
 // === Модалка: настройки (FAQ) ===
@@ -1053,13 +1075,28 @@ function importPresetFile(file) {
     let obj = null;
     try { obj = JSON.parse(String(ev.target.result || '')); } catch (err) { obj = null; }
     const d = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj.data : null;
+    const hexRe = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3}){0,2}$/;
+    const isBgImageOk = (v) => v === null || (typeof v === 'string' && v.startsWith('data:image/') && new Blob([v]).size <= 4000000);
+    const colorTokenSet = new Set(CUST_COLORS.map((c) => c.token));
+    const geoTokenSet = new Set(CUST_GEO.map((g) => g.token));
+    const isCustomThemeOk = (ct) => {
+      if (ct === null) return true;
+      if (typeof ct !== 'object' || Array.isArray(ct)) return false;
+      return Object.entries(ct).every(([k, v]) => {
+        if (colorTokenSet.has(k)) return typeof v === 'string' && hexRe.test(v);
+        if (geoTokenSet.has(k)) return typeof v === 'string' && /^-?\d+(\.\d+)?px$/.test(v);
+        if (k === '--font-ui') return Object.prototype.hasOwnProperty.call(CUST_FONTS, v);
+        if (k === '--font-mono') return Object.prototype.hasOwnProperty.call(CUST_MONOS, v);
+        return false;
+      });
+    };
     const ok = d && typeof d === 'object' && !Array.isArray(d) &&
       (d.theme === null || d.theme === 'light' || d.theme === 'dark') &&
-      (d.customTheme === null || (typeof d.customTheme === 'object' && !Array.isArray(d.customTheme))) &&
-      (d.bgImage === null || typeof d.bgImage === 'string') &&
-      (d.bgImageLeft === null || typeof d.bgImageLeft === 'string') &&
-      (d.bgImageRight === null || typeof d.bgImageRight === 'string') &&
-      (d.tabColor === null || typeof d.tabColor === 'string');
+      isCustomThemeOk(d.customTheme) &&
+      isBgImageOk(d.bgImage) &&
+      isBgImageOk(d.bgImageLeft) &&
+      isBgImageOk(d.bgImageRight) &&
+      (d.tabColor === null || (typeof d.tabColor === 'string' && hexRe.test(d.tabColor)));
     if (!ok) { presetStatus(t('preset_import_err')); return; }
     const clean = {
       theme: (d.theme === 'light' || d.theme === 'dark') ? d.theme : null,
@@ -1845,7 +1882,7 @@ async function deleteFromTrash(records) {
   const recs = new Set(records);
   await rememberTombstones(records);
   // убираем только переданные записи-объекты; надгробия (rememberTombstones)
-  // остаются url-keyed — семантика mergeTabs не меняется
+  // остаются spaceId|url-keyed (rememberTombstones хранит spaceId) — семантика mergeTabs не меняется
   trashTabs = trashTabs.filter(x => !recs.has(x));
   chrome.storage.local.set({ 'blattam-trash': trashTabs });
   if (trashModal && trashModal.classList.contains('open')) renderTrashList();
@@ -3275,6 +3312,10 @@ function openSavedUrlsInBackground(urls) {
   if (!chrome.tabs || typeof chrome.tabs.create !== 'function') return;
   for (const url of urls || []) {
     if (!url) continue;
+    try {
+      const pu = new URL(url);
+      if (pu.protocol !== 'http:' && pu.protocol !== 'https:') continue;
+    } catch (_) { continue; }
     try { chrome.tabs.create({ url: url, active: false }); } catch (_) {}
   }
 }
@@ -3991,6 +4032,7 @@ function pdOnMove(e) {
 function pdBindCard(card, tab) {
   card.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (pd) return;
     if (card.dataset.pressBtn || pdInteractiveTarget(e.target)) return;
     const rect = card.getBoundingClientRect();
     pd = { tab, card, rect, startX: e.clientX, startY: e.clientY,
@@ -4264,6 +4306,7 @@ function gpdOnMove(e) {
 function gpdBindGbar(bar, g) {
   bar.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (gpd) return;
     if (bar.dataset.pressBtn || pdInteractiveTarget(e.target)) return; // hover-кнопки держат свой клик
     const rect = bar.getBoundingClientRect();
     gpd = { g, bar, homeRect: rect, sectionEls: null, ghostSlot: null, ghostHeight: 0, lastGap: null,
@@ -4439,6 +4482,7 @@ function pcdOnMove(e) {
 function pcdBindChip(chip, spId) {
   chip.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (pcd) return;
     const rect = chip.getBoundingClientRect();
     pcd = { spId: spId, chip: chip, homeRect: rect,
             startX: e.clientX, startY: e.clientY,
@@ -4743,9 +4787,13 @@ if (hkResetAllBtn) hkResetAllBtn.addEventListener('click', () => {
 // Конфиг: init + onChanged (другие newtab-окна следуют за сменой; перерисовка
 // карточек не нужна)
 function applyHotkeyConfig(stored) {
-  HOTKEY_ACTIONS.forEach((a) => {
-    if (stored && Array.isArray(stored[a])) hotkeyConfig[a] = stored[a].slice();
-  });
+  if (!stored) {
+    hotkeyConfig = JSON.parse(JSON.stringify(HOTKEY_DEFAULTS));
+  } else {
+    HOTKEY_ACTIONS.forEach((a) => {
+      if (Array.isArray(stored[a])) hotkeyConfig[a] = stored[a].slice();
+    });
+  }
   renderHotkeyRows();
 }
 // Init — ПОСЛЕ готовности языка (loadLang): строки показывают t('hk_none')
@@ -4830,7 +4878,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local') {
     // Вкладки — в local (migrate sync → local): в local реагируем только на blattam-tabs
     if (changes['blattam-tabs']) {
-      const newTabs = changes['blattam-tabs'].newValue || [];
+      const newTabs = Array.isArray(changes['blattam-tabs'].newValue) ? changes['blattam-tabs'].newValue : [];
       const oldTabs = changes['blattam-tabs'].oldValue || [];
       // Страховка для сторонних писателей: id присваиваются в памяти;
       // storage НЕ пишем — иначе цикл onChanged → запись → onChanged
@@ -4882,7 +4930,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       // из DOM — dragend перерисует); общий return раньше прерывал и остальные
       // ветки local-области (фон/тема/пресеты и т.д.)
       if (!dragSourceBrowserTab) {
-        browserTabs = changes['blattam-browser-tabs'].newValue || [];
+        browserTabs = Array.isArray(changes['blattam-browser-tabs'].newValue) ? changes['blattam-browser-tabs'].newValue : [];
         renderBrowserTabs();
       }
     }
@@ -4920,6 +4968,14 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     if (changes['blattam-hotkeys']) {
       applyHotkeyConfig(changes['blattam-hotkeys'].newValue || null);
     }
+    if (changes['blattam-quick-search']) {
+      quickSearchOn = changes['blattam-quick-search'].newValue === true;
+      if (qsToggle) qsToggle.checked = quickSearchOn;
+    }
+    if (changes['blattam-search-focus']) {
+      searchFocusOn = changes['blattam-search-focus'].newValue === true;
+      if (sfToggle) sfToggle.checked = searchFocusOn;
+    }
     // «Пресеты»: изменился любой из шести ключей внешнего вида — сверить активный
     // (значения не совпали — снять «активен»); список/активный изменились — обновить;
     // открытая модалка — перерисовать список.
@@ -4933,7 +4989,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 // 
 
   if (changes['blattam-spaces']) {
-    const newSpaces = changes['blattam-spaces'].newValue || [];
+    const newSpaces = Array.isArray(changes['blattam-spaces'].newValue) ? changes['blattam-spaces'].newValue : [];
     allSpaces = newSpaces;
     // Активное пространство удалено (например, из другого окна) — переключаемся на первое
     if (!allSpaces.some(s => s.id === activeSpaceId) && allSpaces.length > 0) {
@@ -4944,7 +5000,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     renderTabs(searchInput.value);
   }
   if (changes['blattam-groups']) {
-    allGroups = changes['blattam-groups'].newValue || [];
+    allGroups = Array.isArray(changes['blattam-groups'].newValue) ? changes['blattam-groups'].newValue : [];
     renderTabs(searchInput.value);
   }
 });
@@ -5042,23 +5098,25 @@ document.getElementById('import-input').addEventListener('change', (e) => {
       // Пространства: дедупликация по имени (свои сохраняются), remap id для вкладок/групп
       const spaceIdByName = new Map(allSpaces.map(s => [String(s.name).toLowerCase(), s.id]));
       const spaceIdRemap = new Map();
+      const pendingSpaces = [];
       let newSpaces = 0;
       (fileSpaces || []).forEach(s => {
         if (!s || !s.name) return;
         const key = String(s.name).toLowerCase();
         if (!spaceIdByName.has(key)) {
           const sp = { id: s.id || genId('sp'), name: s.name };
-          allSpaces.push(sp);
+          pendingSpaces.push(sp);
           spaceIdByName.set(key, sp.id);
           newSpaces++;
         }
         spaceIdRemap.set(s.id, spaceIdByName.get(key));
       });
-      const fallbackSpaceId = allSpaces[0] ? allSpaces[0].id : null;
+      const fallbackSpaceId = (allSpaces[0] || pendingSpaces[0]) ? (allSpaces[0] || pendingSpaces[0]).id : null;
 
       // Группы: дедупликация по имени, spaceId — через spaceIdRemap
       const groupIdByName = new Map(allGroups.map(g => [String(g.name).toLowerCase(), g.id]));
       const groupIdRemap = new Map();
+      const pendingGroups = [];
       let newGroups = 0;
       (fileGroups || []).forEach(g => {
         if (!g || !g.name) return;
@@ -5070,7 +5128,7 @@ document.getElementById('import-input').addEventListener('change', (e) => {
             spaceId: spaceIdRemap.get(g.spaceId) || fallbackSpaceId,
             collapsed: !!g.collapsed
           };
-          allGroups.push(ng);
+          pendingGroups.push(ng);
           groupIdByName.set(key, ng.id);
           newGroups++;
         }
@@ -5078,6 +5136,7 @@ document.getElementById('import-input').addEventListener('change', (e) => {
       });
 
       const importedTabs = fileTabs.filter(t => t && t.url && t.name);
+      migrateTabIds(importedTabs);
       const duplicates = importedTabs.filter(t => allTabs.some(existing => existing.url === t.url)).length;
       const newCount = importedTabs.length - duplicates;
 
@@ -5090,6 +5149,9 @@ document.getElementById('import-input').addEventListener('change', (e) => {
       )) {
         return;
       }
+
+      allSpaces.push(...pendingSpaces);
+      allGroups.push(...pendingGroups);
 
       importedTabs.forEach(t => {
         if (allTabs.some(existing => existing.url === t.url)) return; // дубль по URL
@@ -5159,8 +5221,12 @@ document.getElementById('import-replace-input').addEventListener('change', (e) =
         spaceIdRemap.set(s.id, sp.id);
         return sp;
       }).filter(Boolean);
+      if (Array.isArray(data.spaces) && data.spaces.length === 0) {
+        allSpaces = [{ id: genId('sp'), name: t('default_space') }];
+      }
       const fallbackSpaceId = allSpaces[0] ? allSpaces[0].id : null;
 
+      migrateTabIds(fileTabs);
       const sourceGroups = Array.isArray(data.groups) ? data.groups : allGroups;
       const groupIdRemap = new Map();
       allGroups = sourceGroups.map(g => {
@@ -5910,6 +5976,7 @@ function btlTrackAt(x, y) {
   if (t && t.closest && t.closest('#browser-tabs-list')) {
     clearGbarArms(); // курсор ушёл с шапки группы — снять арм
     const anchor = btSlotAnchor(y);
+    if (!anchor) return;
     // FLIP — только при РЕАЛЬНОЙ смене места (заглушка не на якорном месте):
     // повторная установка в ту же позицию слайда не требует
     const atPlace = anchor.side === 'before'
@@ -6033,6 +6100,7 @@ function btlOnMove(e) {
 function btlBindItem(item, t) {
   item.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (btl) return;
     if (!item.draggable) return; // guardDragOverButtons снял draggable — press на кнопке
     const rect = item.getBoundingClientRect();
     btl = { t: t, item: item, homeRect: rect,
@@ -6260,10 +6328,15 @@ loadLang().then(function () {
     // chrome.runtime.getURL('oauth-callback.html') (chrome-extension://…)
     // GitHub не принимает → «redirect_uri mismatch»
     const redirectUri = chrome.identity.getRedirectURL();
+    const stateBytes = new Uint8Array(16);
+    crypto.getRandomValues(stateBytes);
+    const state = Array.from(stateBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    chrome.storage.local.set({ 'blattam-oauth-state': state });
     const authUrl = 'https://github.com/login/oauth/authorize'
       + '?client_id=' + encodeURIComponent(m.oauth2.client_id)
       + '&scope=' + encodeURIComponent('gist')
-      + '&redirect_uri=' + encodeURIComponent(redirectUri);
+      + '&redirect_uri=' + encodeURIComponent(redirectUri)
+      + '&state=' + encodeURIComponent(state);
     chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, (resultUrl) => {
       if (chrome.runtime.lastError) {
         // Auth-окно не открылось (кPageLoadFailure и т.п.) — Device Flow:
@@ -6279,14 +6352,24 @@ loadLang().then(function () {
         setAccountSub(error ? 'GitHub: ' + error : t('account_sync_error'));
         return;
       }
-      chrome.runtime.sendMessage({ action: 'oauth-exchange', code, redirectUri }, (token) => {
-        if (token) {
-          refreshAccount(); // токен в storage → подпись «GitHub: <login>»
-        } else {
-          chrome.storage.local.get('github-auth-error', (r) => {
-            setAccountSub(r['github-auth-error'] || t('account_sync_error'));
-          });
+      chrome.storage.local.get(['blattam-oauth-state'], (r) => {
+        const storedState = r['blattam-oauth-state'];
+        const returnedState = params.get('state');
+        if (!returnedState || !storedState || returnedState !== storedState) {
+          chrome.storage.local.remove('blattam-oauth-state');
+          setAccountSub(t('account_sync_error'));
+          return;
         }
+        chrome.storage.local.remove('blattam-oauth-state');
+        chrome.runtime.sendMessage({ action: 'oauth-exchange', code, redirectUri }, (token) => {
+          if (token) {
+            refreshAccount(); // токен в storage → подпись «GitHub: <login>»
+          } else {
+            chrome.storage.local.get('github-auth-error', (r) => {
+              setAccountSub(r['github-auth-error'] || t('account_sync_error'));
+            });
+          }
+        });
       });
     });
   }

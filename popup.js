@@ -11,6 +11,8 @@ const modalConfirm = document.getElementById('modal-confirm');
 
 let spaces = [];
 let lastSpaceId = ''; // Помним последнее выбранное пространство
+let savedMsgTimer = null;
+let savingSpace = false;
 
 // Загрузка списка пространств + запомненное blattam-last-space
 function loadSpaces() {
@@ -27,6 +29,7 @@ function renderSpaces() {
 
   spaceSelect.innerHTML = '';
   spaces.forEach(sp => {
+    if (!sp || !sp.id) return;
     const opt = document.createElement('option');
     opt.value = sp.id;
     opt.textContent = sp.name;
@@ -34,12 +37,13 @@ function renderSpaces() {
   });
 
   // Восстанавливаем выбор: текущий → blattam-last-space → первое пространство
-  if (spaces.some(sp => sp.id === currentVal)) {
+  if (spaces.some(sp => sp && sp.id === currentVal)) {
     spaceSelect.value = currentVal;
-  } else if (spaces.some(sp => sp.id === lastSpaceId)) {
+  } else if (spaces.some(sp => sp && sp.id === lastSpaceId)) {
     spaceSelect.value = lastSpaceId;
-  } else if (spaces.length > 0) {
-    spaceSelect.value = spaces[0].id;
+  } else {
+    const first = spaces.find(sp => sp && sp.id);
+    if (first) spaceSelect.value = first.id;
   }
 }
 
@@ -47,7 +51,13 @@ function renderSpaces() {
 saveBtn.onclick = () => {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0];
-    if (!tab || (tab.url || '').startsWith('chrome://')) return;
+    if (!tab) return;
+    try {
+      const url = new URL(tab.url || '');
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+    } catch {
+      return;
+    }
 
     const spaceId = spaceSelect.value || null;
     lastSpaceId = spaceId || '';
@@ -58,10 +68,14 @@ saveBtn.onclick = () => {
       action: 'save-current',
       name: tab.title || '',
       spaceId
+    }, (res) => {
+      if (chrome.runtime.lastError) return;
+      if (res && res.ok) {
+        savedMsg.classList.add('show');
+        clearTimeout(savedMsgTimer);
+        savedMsgTimer = setTimeout(() => savedMsg.classList.remove('show'), 2000);
+      }
     });
-
-    savedMsg.classList.add('show');
-    setTimeout(() => savedMsg.classList.remove('show'), 2000);
   });
 };
 
@@ -82,20 +96,29 @@ function closeModal() {
 }
 
 modalConfirm.addEventListener('click', () => {
+  if (savingSpace) return;
   const name = spaceNameInput.value.trim();
   if (!name) return;
+  savingSpace = true;
 
   chrome.runtime.sendMessage({ action: 'create-space', name }, (result) => {
-    // Если пространство создано, делаем его выбранным
-    if (result && result.id) {
-      lastSpaceId = result.id;
-    }
-    renderSpaces();
-    // renderSpaces() восстанавливает прежний выбор — переопределяем его
-    // только если новое пространство реально в списке
-    if (result && result.id && spaces.some(sp => sp.id === result.id)) {
-      spaceSelect.value = result.id;
-    }
+    savingSpace = false;
+    if (chrome.runtime.lastError) return;
+    // Сначала перечитываем актуальный список из storage,
+    // а не полагаемся на локальный кэш / ответ background.
+    chrome.storage.sync.get('blattam-spaces', (stored) => {
+      if (chrome.runtime.lastError) return;
+      spaces = Array.isArray(stored['blattam-spaces']) ? stored['blattam-spaces'] : [];
+      if (result && result.id) {
+        lastSpaceId = result.id;
+      }
+      renderSpaces();
+      // renderSpaces() восстанавливает прежний выбор — переопределяем его
+      // только если новое пространство реально в списке
+      if (result && result.id && spaces.some(sp => sp && sp.id === result.id)) {
+        spaceSelect.value = result.id;
+      }
+    });
   });
 
   closeModal();
@@ -109,16 +132,19 @@ spaceNameInput.addEventListener('keydown', (e) => {
 // Автообновление списков при изменении из view
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'sync') return;
-  if (changes['blattam-spaces']) {
+  const spacesChanged = !!changes['blattam-spaces'];
+  const lastSpaceChanged = !!(changes['blattam-last-space'] && changes['blattam-last-space'].newValue);
+  if (spacesChanged) {
     spaces = changes['blattam-spaces'].newValue || [];
-    renderSpaces();
   }
-  if (changes['blattam-last-space'] && changes['blattam-last-space'].newValue) {
+  if (lastSpaceChanged) {
     lastSpaceId = changes['blattam-last-space'].newValue;
+  }
+  if (spacesChanged || lastSpaceChanged) {
     renderSpaces();
     // Внешняя смена blattam-last-space (из view) — следим за ней,
     // даже если в popup уже был выбор
-    if (spaces.some(sp => sp.id === lastSpaceId)) {
+    if (lastSpaceChanged && spaces.some(sp => sp && sp.id === lastSpaceId)) {
       spaceSelect.value = lastSpaceId;
     }
   }

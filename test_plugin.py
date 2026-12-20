@@ -212,6 +212,9 @@ var chrome = {
     clear: function(name) { this.cleared.push(name); return Promise.resolve(true); },
     onAlarm: { _listeners: [], addListener: function(fn) { this._listeners.push(fn); } }
   },
+  identity: {
+    getRedirectURL: function () { return 'https://mock-extension-id.chromiumapp.org/'; }
+  },
   runtime: {
     messagesSent: [],
     onMessage: { _listeners: [] },
@@ -463,6 +466,12 @@ var chrome = {
           }
           response = true;
         }
+      }
+
+      // save-current: по умолчанию {ok:true} (popup показывает saved-msg
+      // только при res.ok); тест управляет через window.__mockSaveResult
+      if (msg.action === 'save-current') {
+        response = (typeof window.__mockSaveResult !== 'undefined') ? window.__mockSaveResult : { ok: true };
       }
 
       if (callback) callback(response);
@@ -762,6 +771,23 @@ class TestManifest:
         m = json.load(open(f"{EXT_PATH}/manifest.json"))
         assert m.get("key"), "manifest key removed — extension ID would change"
 
+    def test_minimum_chrome_version(self):
+        m = json.load(open(f"{EXT_PATH}/manifest.json"))
+        assert m["minimum_chrome_version"] == "148"
+
+    def test_permissions_exact_set(self):
+        # Точный набор: лишнее/потерянное permission — регрессия волны 1
+        m = json.load(open(f"{EXT_PATH}/manifest.json"))
+        assert set(m["permissions"]) == {"tabs", "storage", "identity", "alarms", "windows"}
+
+    def test_host_permissions_exact_set(self):
+        m = json.load(open(f"{EXT_PATH}/manifest.json"))
+        assert set(m["host_permissions"]) == {"https://github.com/*", "https://api.github.com/*"}
+
+    def test_no_sendresponse_in_background(self):
+        # Promise-only onMessage: sendResponse нигде в background.js нет
+        assert "sendResponse" not in load_file("background.js")
+
 
 
 # ==========================================
@@ -820,6 +846,28 @@ class TestBackgroundTabs:
         assert len(tabs) == 1
         assert tabs[0]["name"] == "Без имени"
 
+    def test_save_current_returns_ok(self):
+        # Контракт saveCurrentTab: успешное сохранение — {ok: True}
+        assert call_msg(self.page, "save-current", name="Ok") == {"ok": True}
+        assert len(self._tabs()) == 1
+
+    def test_save_current_duplicate_returns_reason(self):
+        assert call_msg(self.page, "save-current", name="First") == {"ok": True}
+        # Та же _currentTab (URL+пространство) — дубль, вкладка не добавляется
+        assert call_msg(self.page, "save-current", name="Again") == {"ok": False, "reason": "duplicate"}
+        assert len(self._tabs()) == 1
+
+    def test_save_current_bad_url_returns_reason(self):
+        self.page.evaluate("chrome.tabs._currentTab.url = 'chrome://settings'")
+        assert call_msg(self.page, "save-current", name="Settings") == {"ok": False, "reason": "bad-url"}
+        assert self._tabs() == []
+
+    def test_save_current_unknown_space_falls_back_first(self):
+        # Явный spaceId='nope' — не ошибка: вкладка в первое пространство
+        assert call_msg(self.page, "save-current", name="Fallback", spaceId="nope") == {"ok": True}
+        tabs = self._tabs()
+        assert len(tabs) == 1 and tabs[0]["spaceId"] == self._first_space_id()
+
     def test_add_tab_default_space(self):
         send_msg(self.page, "add-tab", name="Google", url="https://google.com")
         tabs = self._tabs()
@@ -867,6 +915,14 @@ class TestBackgroundTabs:
         send_msg(self.page, "add-tab", name="ToDelete", url="https://delete.me")
         send_msg(self.page, "delete", index=0)
         assert not any(t["name"] == "ToDelete" for t in self._tabs())
+
+    def test_delete_out_of_range_keeps_all(self):
+        # Гарды deleteTab: index -1 и 99 — обе вкладки остаются
+        send_msg(self.page, "add-tab", name="A", url="https://a.com")
+        send_msg(self.page, "add-tab", name="B", url="https://b.com")
+        call_msg(self.page, "delete", index=-1)
+        call_msg(self.page, "delete", index=99)
+        assert [t["name"] for t in self._tabs()] == ["A", "B"]
 
     def test_rename_tab(self):
         send_msg(self.page, "add-tab", name="Before", url="https://rename.me")
@@ -1421,6 +1477,28 @@ class TestTabsLocalMigration:
         assert read_local(self.page, "blattam-tabs") == local_tabs
         assert not self._sync_has_tabs()
 
+    def test_migration_retries_after_first_failure(self):
+        """Первая попытка миграции падает (local.get('blattam-tabs') бросает
+        один раз) — мемоизация сбрасывается (tabsMigrated.catch), и повтор
+        (ensureSpaces/loadTabs) доезжает: sync → local, sync-ключ удалён."""
+        tabs = [{"name": "A", "url": "https://a.com"}]
+        init = (
+            "chrome.storage._data['blattam-tabs'] = " + json.dumps(tabs, ensure_ascii=False) + ";"
+            + "\nwindow.__failTabsGetOnce = true;"
+            + "\nvar __origLocalGet = chrome.storage.local.get;"
+            + "\nchrome.storage.local.get = function(keys, cb) {"
+            + "\n  if (window.__failTabsGetOnce && keys === 'blattam-tabs') { window.__failTabsGetOnce = false; throw new Error('boom'); }"
+            + "\n  return __origLocalGet.apply(this, arguments);"
+            + "\n};"
+        )
+        self._load_bg(init)
+        self.page.wait_for_timeout(100)
+        self.page.evaluate("loadTabs()")
+        got = read_local(self.page, "blattam-tabs")
+        # loadTabs проставил id (migrateTabIds) — сверяем name/url, а не байт-в-байт
+        assert [{k: t[k] for k in ("name", "url")} for t in got] == tabs
+        assert not self._sync_has_tabs()
+
 
 # ==========================================
 #  VIEW.JS: МИГРАЦИЯ ВКЛАДОК sync → local (Stage 1)
@@ -1609,6 +1687,16 @@ class TestViewSpaces:
         chips = self._chips()
         assert len(chips) == 1 and chips[0]["active"]
         assert read_storage_raw(self.page, "blattam-last-space") == "sp1"
+
+    def test_onchange_non_array_tabs_renders_empty(self):
+        # onChanged-гард: 'blattam-tabs' не массив — не бросает, рендер 0 карточек
+        load_view(self.page, tabs=[
+            {"name": "A", "url": "https://a.com"},
+            {"name": "B", "url": "https://b.com"},
+        ])
+        assert self.page.evaluate("document.querySelectorAll('.tab-card').length") == 2
+        self.page.evaluate("chrome.storage.local.set({'blattam-tabs': 'not-an-array'})")
+        assert self.page.evaluate("document.querySelectorAll('.tab-card').length") == 0
 
     def test_view_migration_legacy_folders(self):
         load_view(self.page,
@@ -7242,6 +7330,13 @@ class TestPopup:
         self.page.locator("#save-current-tab").click()
         assert self.page.evaluate("document.getElementById('saved-msg').classList.contains('show')")
 
+    def test_save_failure_no_confirmation(self):
+        # res.ok === false (дубль) — saved-msg .show НЕ появляется
+        load_popup(self.page, spaces=self.SP)
+        self.page.evaluate("window.__mockSaveResult = {ok: false, reason: 'duplicate'}")
+        self.page.locator("#save-current-tab").click()
+        assert not self.page.evaluate("document.getElementById('saved-msg').classList.contains('show')")
+
     def test_add_space_modal_flow(self):
         load_popup(self.page, spaces=self.SP[:1])
         self.page.locator("#popup-add-space").click()
@@ -7426,6 +7521,28 @@ class TestViewImportExport:
         load_view(self.page, tabs=[])
         self._import({"blatt-tabs": True, "noTabs": []})
         assert read_storage_raw(self.page, "blattam-tabs") == []
+
+    def test_import_cancel_leaves_storage_unchanged(self):
+        # confirm=false (до _import) — pendingSpaces/pendingGroups не пишутся:
+        # allSpaces/allGroups/tabs в storage без изменений
+        load_view(self.page,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  groups=[{"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False}],
+                  tabs=[{"name": "T1", "url": "https://t1.com", "spaceId": "sp1"}])
+        before = (read_storage_raw(self.page, "blattam-spaces"),
+                  read_storage_raw(self.page, "blattam-groups"),
+                  read_storage_raw(self.page, "blattam-tabs"))
+        self.page.evaluate("window.confirm = () => false")
+        self._import({
+            "blatt-tabs": True, "version": "1.0.0",
+            "spaces": [{"id": "fsp1", "name": "Main"}, {"id": "fsp2", "name": "Work"}],
+            "groups": [{"id": "fg2", "name": "Ops", "spaceId": "fsp2", "collapsed": True}],
+            "tabs": [{"name": "New", "url": "https://new.com", "spaceId": "fsp2", "groupId": "fg2"}],
+        })
+        after = (read_storage_raw(self.page, "blattam-spaces"),
+                 read_storage_raw(self.page, "blattam-groups"),
+                 read_storage_raw(self.page, "blattam-tabs"))
+        assert after == before, (before, after)
 
 
 # ==========================================
@@ -13117,6 +13234,31 @@ class TestRailBrowserTabs:
         self.page.wait_for_timeout(80)
         assert self._rail_titles() == []
         assert self.page.evaluate("document.querySelectorAll('#browser-tabs-list .bt-tab').length") == 0
+
+    def test_btl_track_at_single_tab_no_throw(self):
+        # Единственная вкладка рейки: при armed-драге источник скрыт
+        # (display:none) — btVisibleItems пуст, btSlotAnchor → null;
+        # btlTrackAt (из btlOnMove) не бросает (гард if (!anchor) return)
+        errors = []
+        self.page.on("pageerror", lambda e: errors.append(str(e)))
+        load_view(self.page, tabs=self.TABS, spaces=self.SP, browser_tabs=self.BT[:1])
+        self.page.wait_for_function(
+            "document.querySelectorAll('#browser-tabs-list .bt-tab').length === 1", timeout=5000)
+        assert self.page.evaluate("typeof btlTrackAt") == "function"
+        r = self.page.evaluate("""() => {
+          const r = document.querySelector('#browser-tabs-list .bt-tab').getBoundingClientRect();
+          return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+        }""")
+        self.page.mouse.move(r["x"], r["y"])
+        self.page.mouse.down()
+        self.page.mouse.move(r["x"] + 30, r["y"] + 5)
+        self.page.wait_for_timeout(80)
+        # драг вооружился: источник скрыт, клон поднят
+        assert self.page.evaluate("document.querySelector('#browser-tabs-list .bt-tab').style.display") == "none"
+        assert errors == [], errors
+        self.page.mouse.up()
+        self.page.wait_for_timeout(80)
+        assert errors == [], errors
 
     def test_rail_drag_ghost_look(self):
         # Виден тот же «тёплый» ghost-slot, что у карточек: захваченный
@@ -19734,12 +19876,15 @@ class TestI18n:
         d = json.loads(self.page.evaluate("""(() => JSON.stringify({
           unknown: t('zz_no_such_key'),
           selected: t('selected_n', {n: 3}),
-          delete_confirm: t('delete_tab_confirm', {name: 'X'}),
+          delete_tab_confirm_ru: 'delete_tab_confirm' in I18N.ru,
+          delete_tab_confirm_en: 'delete_tab_confirm' in I18N.en,
           keys_equal: Object.keys(I18N.ru).sort().join('|') === Object.keys(I18N.en).sort().join('|')
         }))()"""))
         assert d["unknown"] == "zz_no_such_key", d
         assert d["selected"] == "3 выбрано", d
-        assert d["delete_confirm"] == 'Удалить вкладку "X"?', d
+        # delete_tab_confirm убран из i18n (волна 1) — ключа нет ни в ru, ни в en
+        assert d["delete_tab_confirm_ru"] is False, d
+        assert d["delete_tab_confirm_en"] is False, d
         assert d["keys_equal"] is True, d
 
 
@@ -23556,8 +23701,11 @@ class TestOAuthLoginRedirect:
             getRedirectURL: function () { return REDIRECT; },
             launchWebAuthFlow: function (opts, cb) {
               window.__authUrl = opts.url;
-              if (cb) cb(REDIRECT + '?code=abc123');
-              return Promise.resolve(REDIRECT + '?code=abc123');
+              // Волна 1: view.js сверяет state — мок эхом возвращает state из authorize-URL
+              const state = new URL(opts.url).searchParams.get('state');
+              const back = REDIRECT + '?code=abc123&state=' + state;
+              if (cb) cb(back);
+              return Promise.resolve(back);
             }
           };
           const orig = chrome.runtime.sendMessage.bind(chrome.runtime);
@@ -23794,6 +23942,26 @@ class TestGithubSyncBackground:
         assert res is not None, res
         assert res["pushed"] is False, res
         assert res["error"] == "network", res
+
+    def test_clear_cloud_500_returns_false(self):
+        # PATCH gist → 500 (fetchGitHub ретраит) — clear-cloud == False
+        self._mock_gist_fetch(
+            {"ok": False, "status": 500, "body": {"message": "Server Error"}},
+            {"ok": False, "status": 500, "body": {}},
+            {"ok": False, "status": 500, "body": {}})
+        self._load_bg()
+        self._seed("g1")
+        assert call_msg(self.page, "clear-cloud") is False
+
+    def test_clear_cloud_200_returns_true(self):
+        # PATCH gist → 200 — clear-cloud == True
+        self._mock_gist_fetch(
+            {"ok": True, "status": 200, "body": {}},
+            {"ok": True, "status": 200, "body": {}},
+            {"ok": True, "status": 200, "body": {}})
+        self._load_bg()
+        self._seed("g1")
+        assert call_msg(self.page, "clear-cloud") is True
 
 class TestPopupGitHubPanelRemoved:
     """GitHub-панель (Connect/Sync/Clear) перенесена из popup в модалку
@@ -25696,6 +25864,16 @@ class TestEmptyGist:
         res = call_msg(self.page, "check-sync-status")
         assert res == "unknown", res
 
+    def test_check_sync_status_no_updated_at_unknown(self):
+        # gist payload без updatedAt — 'unknown' (не Number)
+        self._mock_get({"files": {"sync.json": {"content": json.dumps({
+            "tabs": [{"name": "R", "url": "https://r.com", "spaceId": "sp1"}]
+        })}}})
+        self._load_bg()
+        self._seed()
+        res = call_msg(self.page, "check-sync-status")
+        assert res == "unknown", res
+
     def test_pull_normal_gist_regression(self):
         """Нормальный gist ({'tabs': [...], updatedAt}) — pulled: true, удалённые вкладки применены."""
         self._mock_get({"files": {"sync.json": {"content": json.dumps({
@@ -26341,6 +26519,46 @@ class TestPresetImportExport:
             self.page.evaluate("I18N.ru['preset_import_err']")
         assert not self.page.evaluate("chrome.storage.local._data['blattam-presets']")
 
+    def test_import_http_bg_image_rejected(self):
+        # bgImage https://… (не data:image/) — отклонён, пресетов нет
+        data = dict(self.VALID_DATA, bgImage="https://evil/x.png")
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-bgbad.json",
+                                   json.dumps({"app": "blatttabs", "type": "preset",
+                                               "version": 1, "data": data})))
+        self._wait_status("nonempty")
+        assert self.page.evaluate(
+            "document.getElementById('preset-status').textContent") == \
+            self.page.evaluate("I18N.ru['preset_import_err']")
+        assert not self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+
+    def test_import_data_bg_image_accepted(self):
+        # Короткий data:image/png;base64 — принимается
+        data = dict(self.VALID_DATA, bgImage="data:image/png;base64,iVBORw0KGgo=")
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-bgok.json",
+                                   json.dumps({"app": "blatttabs", "type": "preset",
+                                               "version": 1, "data": data})))
+        self._wait_presets(1)
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert presets[0]["data"]["bgImage"] == data["bgImage"], presets
+
+    def test_import_unknown_custom_theme_token_rejected(self):
+        # customTheme с неизвестным токеном — отклонён
+        data = dict(self.VALID_DATA, customTheme={"--unknown-token": "#102030"})
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-badtoken.json",
+                                   json.dumps({"app": "blatttabs", "type": "preset",
+                                               "version": 1, "data": data})))
+        self._wait_status("nonempty")
+        assert self.page.evaluate(
+            "document.getElementById('preset-status').textContent") == \
+            self.page.evaluate("I18N.ru['preset_import_err']")
+        assert not self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+
     def test_import_ok_status_and_autohide_en(self):
         load_view(self.page, lang="en")
         self._open()
@@ -26843,6 +27061,49 @@ class TestTombstonesDeletedKey:
           {name: 'X', url: 'https://x.com', spaceId: 'sp1', updatedAt: 2000}
         ])""")
         assert len(tabs) == 1 and tabs[0]["url"] == "https://x.com", tabs
+
+    def test_tombstone_space_keyed_blocks_only_its_space(self):
+        """Надгробие {spaceId:'sp1', deletedAt:2000} блокирует remote-копию
+        в sp1 (updatedAt 1000), но НЕ в sp2."""
+        self._load_bg()
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['blattam-deleted'] = [
+            {spaceId: 'sp1', url: 'https://x.com', deletedAt: 2000}
+          ];
+        }""")
+        tabs = self.page.evaluate("""mergeTabs([], [
+          {name: 'X', url: 'https://x.com', spaceId: 'sp1', updatedAt: 1000},
+          {name: 'X', url: 'https://x.com', spaceId: 'sp2', updatedAt: 1000}
+        ])""")
+        assert [(t["spaceId"], t["url"]) for t in tabs] == [("sp2", "https://x.com")], tabs
+
+    def test_tombstone_legacy_url_only_blocks_both_spaces(self):
+        """Legacy-надгробие без spaceId блокирует remote-копии в обоих пространствах."""
+        self._load_bg()
+        self.page.evaluate("""() => {
+          chrome.storage.local._data['blattam-deleted'] = [
+            {url: 'https://x.com', deletedAt: 2000}
+          ];
+        }""")
+        tabs = self.page.evaluate("""mergeTabs([], [
+          {name: 'X', url: 'https://x.com', spaceId: 'sp1', updatedAt: 1000},
+          {name: 'X', url: 'https://x.com', spaceId: 'sp2', updatedAt: 1000}
+        ])""")
+        assert tabs == [], tabs
+
+    def test_delete_forever_preserves_space_id_in_tombstone(self):
+        """rememberTombstones сохраняет spaceId записи корзины в blattam-deleted."""
+        trash = [{"name": "T1", "url": "https://t1.com", "spaceId": "sp1", "deletedAt": 1111}]
+        load_view(self.page, tabs=[], trash=trash)
+        self.page.wait_for_timeout(150)
+        self._confirm_recorder(True)
+        self.page.evaluate("document.getElementById('trash-btn').click()")
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('#trash-list .trash-row button')[1].click()")
+        self.page.wait_for_timeout(150)
+        assert read_storage_raw(self.page, "blattam-trash") == []
+        deleted = read_local(self.page, "blattam-deleted") or []
+        assert deleted == [{"url": "https://t1.com", "deletedAt": 1111, "spaceId": "sp1"}], deleted
 
     # --- слой view: операции корзины пишут надгробия ---
 

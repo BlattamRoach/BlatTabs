@@ -2,6 +2,7 @@
 
 ## ✅ Сделано
 
+- [x] **Релиз 2.7.1: фиксы по итогу код-ревью (4 независимых ревью, 2026.12.20)** — `onMessage` promise-only (`minimum_chrome_version: 148`, `sendResponse` удалён), сериализация мутаций storage (очередь), сброс отравленного промиса миграции вкладок; OAuth `state` + проверка `redirect_uri`, in-flight-гард `deviceFlowStart`; `save-current` → `{ok, reason}`, `clear-cloud` по HTTP-статусу, каскадное удаление — корзина до метаданных; `btlTrackAt` гард, импорт-слияние до `confirm`, валидация импорта пресета, `migrateTabIds` при импорте, Escape в модалках, `Array.isArray`-гарды в `onChanged`; popup — «сохранено» только при `ok`; доки (QWEN/README/store) приведены к коду, hero-скриншот перегенерирован. Suite 1141 → 1164
 - [x] Manifest V3, service worker, CRUD вкладок
 - [x] Popup с сохранением текущей вкладки
 - [x] View.html — страница со списком карточек и поиском
