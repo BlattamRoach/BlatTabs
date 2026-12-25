@@ -26615,7 +26615,8 @@ class TestPresetImportExport:
             obj = json.load(f)
         assert obj["app"] == "blatttabs"
         assert obj["type"] == "preset"
-        assert obj["version"] == 1
+        assert obj["version"] == 2
+        assert obj["presets"] == []  # пустой view — сохранённых пресетов нет
         assert set(obj["data"].keys()) == {"theme", "customTheme", "bgImage",
                                            "bgImageLeft", "bgImageRight", "tabColor",
                                            "cardOpacity", "railLeftOpacity",
@@ -26658,6 +26659,56 @@ class TestPresetImportExport:
             "t('preset_default_name', {n: 1})")
         assert self.page.evaluate(
             "document.querySelectorAll('#preset-list .preset-row').length") == 1
+
+    def test_export_includes_all_presets_with_names(self):
+        # Баг: экспорт писал только ТЕКУЩИЙ вид (без списка и имён) —
+        # один бэкап не мог содержать два пресета.
+        data1 = dict(self.VALID_DATA, theme="dark")
+        data2 = dict(self.VALID_DATA, theme="light", tabColor="#112233")
+        load_view(self.page, presets=[
+            {"id": "p1", "name": "Тёмный", "createdAt": 1, "data": data1},
+            {"id": "p2", "name": "Светлый", "createdAt": 2, "data": data2},
+        ])
+        self._open()
+        with self.page.expect_download() as dl:
+            self.page.locator("#preset-export-btn").click()
+        path = os.path.join(tempfile.gettempdir(), "blatttabs-export-all.json")
+        dl.value.save_as(path)
+        with open(path, encoding="utf-8") as f:
+            obj = json.load(f)
+        assert obj["version"] == 2
+        assert [x["name"] for x in obj["presets"]] == ["Тёмный", "Светлый"]
+        assert [x["data"] for x in obj["presets"]] == [data1, data2]
+        # legacy-поле текущего вида сохранено для старых импортеров
+        assert "data" in obj
+
+    def test_import_restores_all_presets_with_names(self):
+        payload = {"app": "blatttabs", "type": "preset", "version": 2,
+                   "presets": [
+                       {"id": "p1", "name": "Тёмный", "createdAt": 1,
+                        "data": dict(self.VALID_DATA, theme="dark")},
+                       {"id": "p2", "name": "Светлый", "createdAt": 2,
+                        "data": dict(self.VALID_DATA, theme="light")},
+                   ]}
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-all.json", json.dumps(payload, ensure_ascii=False)))
+        self._wait_presets(2)
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert [x["name"] for x in presets] == ["Тёмный", "Светлый"]
+        assert [x["data"]["theme"] for x in presets] == ["dark", "light"]
+
+    def test_import_legacy_file_preserves_name(self):
+        # Баг: импорт всегда ставил preset_default_name (в пустом профиле — «Пресет 1»),
+        # игнорируя имя в файле.
+        payload = {"app": "blatttabs", "type": "preset", "version": 1,
+                   "name": "Мой вид", "data": self.VALID_DATA}
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-named.json", json.dumps(payload, ensure_ascii=False)))
+        self._wait_presets(1)
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert presets[0]["name"] == "Мой вид"
 
     def test_imported_preset_applies_look(self):
         load_view(self.page)

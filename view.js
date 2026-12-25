@@ -1199,15 +1199,18 @@ if (presetNameInput) presetNameInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); savePresetAsNew(); }
 });
 
-// Экспорт/импорт пресетов: JSON-файл blatttabs-preset.json (app/type/version/data,
-// data = та же структура, что у preset.data — 11 полей). Экспорт = ТЕКУЩИЙ вид
-// (не привязан к сохранённому пресету).
+// Экспорт/импорт пресетов: JSON-файл blatttabs-preset.json. v2: `presets` —
+// ВСЕ сохранённые пресеты (id/name/createdAt/data, data — 11 полей), плюс
+// `data` — текущий вид (совместимость со старыми импортерами и экспорт
+// несохранённого вида при пустом списке). v1 (только `data`) по-прежнему
+// импортируется; имя берётся из `name`, если оно в файле есть.
 const PRESET_FILE_NAME = 'blatttabs-preset.json';
 function buildPresetExport() {
-  const r = {};
   return new Promise((resolve) => {
-    chrome.storage.local.get(PRESET_KEYS, (res) => {
-      resolve({ app: 'blatttabs', type: 'preset', version: 1, data: presetCollectData(res) });
+    chrome.storage.local.get(PRESET_KEYS.concat(['blattam-presets']), (res) => {
+      const presets = (Array.isArray(res['blattam-presets']) ? res['blattam-presets'] : [])
+        .filter((pp) => pp && typeof pp === 'object' && pp.data && typeof pp.data === 'object');
+      resolve({ app: 'blatttabs', type: 'preset', version: 2, presets: presets, data: presetCollectData(res) });
     });
   });
 }
@@ -1231,12 +1234,8 @@ function presetStatus(msg) {
   clearTimeout(presetStatus._t);
   presetStatus._t = setTimeout(() => { el.textContent = ''; }, 3000);
 }
-function importPresetFile(file) {
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    let obj = null;
-    try { obj = JSON.parse(String(ev.target.result || '')); } catch (err) { obj = null; }
-    const d = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj.data : null;
+function validatePresetData(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
     const hexRe = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3}){0,2}$/;
     const isBgImageOk = (v) => v === null || (typeof v === 'string' && v.startsWith('data:image/') && new Blob([v]).size <= 4000000);
     const colorTokenSet = new Set(CUST_COLORS.map((c) => c.token));
@@ -1264,8 +1263,8 @@ function importPresetFile(file) {
       (d.railRightOpacity === undefined || d.railRightOpacity === null || (typeof d.railRightOpacity === 'number' && d.railRightOpacity >= 0 && d.railRightOpacity <= 1.0)) &&
       (d.railLeftHidden === undefined || typeof d.railLeftHidden === 'boolean') &&
       (d.railRightHidden === undefined || typeof d.railRightHidden === 'boolean');
-    if (!ok) { presetStatus(t('preset_import_err')); return; }
-    const clean = {
+    if (!ok) return null;
+    return {
       theme: (d.theme === 'light' || d.theme === 'dark') ? d.theme : null,
       customTheme: (d.customTheme && typeof d.customTheme === 'object' && !Array.isArray(d.customTheme)) ? d.customTheme : null,
       bgImage: (typeof d.bgImage === 'string' && d.bgImage) ? d.bgImage : null,
@@ -1278,9 +1277,52 @@ function importPresetFile(file) {
       railLeftHidden: typeof d.railLeftHidden === 'boolean' ? d.railLeftHidden : false,
       railRightHidden: typeof d.railRightHidden === 'boolean' ? d.railRightHidden : false
     };
+}
+
+function presetFileName(raw, nextN) {
+  const name = (typeof raw === 'string') ? raw.trim().slice(0, 200) : '';
+  return name || t('preset_default_name', { n: nextN });
+}
+
+function importPresetFile(file) {
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    let obj = null;
+    try { obj = JSON.parse(String(ev.target.result || '')); } catch (err) { obj = null; }
+    // v2: список пресетов — восстанавливаем все, с именами из файла
+    if (obj && typeof obj === 'object' && !Array.isArray(obj) && Array.isArray(obj.presets) && obj.presets.length) {
+      const cleaned = [];
+      for (const entry of obj.presets) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const clean = validatePresetData(entry.data);
+        if (clean) cleaned.push({ entry: entry, clean: clean });
+      }
+      if (!cleaned.length) { presetStatus(t('preset_import_err')); return; }
+      chrome.storage.local.get(['blattam-presets'], (r) => {
+        const presets = r['blattam-presets'] || [];
+        const usedIds = new Set(presets.map((pp) => pp && pp.id).filter(Boolean));
+        cleaned.forEach((c) => {
+          const id = (typeof c.entry.id === 'string' && c.entry.id && !usedIds.has(c.entry.id)) ? c.entry.id : genId('p');
+          usedIds.add(id);
+          presets.push({
+            id: id,
+            name: presetFileName(c.entry.name, presets.length + 1),
+            createdAt: (typeof c.entry.createdAt === 'number' && isFinite(c.entry.createdAt)) ? c.entry.createdAt : Date.now(),
+            data: c.clean
+          });
+        });
+        chrome.storage.local.set({ 'blattam-presets': presets });
+        presetStatus(t('preset_import_ok'));
+        renderPresetList();
+      });
+      return;
+    }
+    // v1 / пустой список в v2: один текущий вид (`data`), имя — из файла, если есть
+    const clean = validatePresetData((obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj.data : null);
+    if (!clean) { presetStatus(t('preset_import_err')); return; }
     chrome.storage.local.get(['blattam-presets'], (r) => {
       const presets = r['blattam-presets'] || [];
-      const preset = { id: genId('p'), name: t('preset_default_name', { n: presets.length + 1 }), createdAt: Date.now(), data: clean };
+      const preset = { id: genId('p'), name: presetFileName(obj.name, presets.length + 1), createdAt: Date.now(), data: clean };
       presets.push(preset);
       chrome.storage.local.set({ 'blattam-presets': presets });
       presetStatus(t('preset_import_ok'));
