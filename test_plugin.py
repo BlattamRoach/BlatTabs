@@ -609,7 +609,9 @@ def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
               last_space=None, theme=None, confirm=False, browser_tabs=None,
               bg=None, bg_left=None, bg_right=None, tab_color=None, lang=None,
               quick_search=None, search_focus=None, custom_theme=None, trash=None,
-              presets=None, active_preset=None, hotkeys=None):
+              presets=None, active_preset=None, hotkeys=None,
+              rail_left_hidden=None, rail_right_hidden=None, card_opacity=None,
+              rail_left_opacity=None, rail_right_opacity=None):
     """about:blank + mock + данные + DOM view.html + view.js.
 
     browser_tabs — список открытых вкладок браузера (chrome.tabs._tabs):
@@ -643,12 +645,22 @@ def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
         init.append("chrome.storage.local._data['blattam-bg-image-right'] = " + json.dumps(bg_right) + ";")
     if tab_color is not None:
         init.append("chrome.storage.local._data['blattam-tab-color'] = " + json.dumps(tab_color) + ";")
+    if card_opacity is not None:
+        init.append("chrome.storage.local._data['blattam-card-opacity'] = " + json.dumps(card_opacity) + ";")
+    if rail_left_opacity is not None:
+        init.append("chrome.storage.local._data['blattam-rail-left-opacity'] = " + json.dumps(rail_left_opacity) + ";")
+    if rail_right_opacity is not None:
+        init.append("chrome.storage.local._data['blattam-rail-right-opacity'] = " + json.dumps(rail_right_opacity) + ";")
     if lang is not None:
         init.append("chrome.storage.local._data['blattam-lang'] = " + json.dumps(lang) + ";")
     if quick_search is not None:
         init.append("chrome.storage.local._data['blattam-quick-search'] = " + json.dumps(quick_search) + ";")
     if search_focus is not None:
         init.append("chrome.storage.local._data['blattam-search-focus'] = " + json.dumps(search_focus) + ";")
+    if rail_left_hidden is not None:
+        init.append("chrome.storage.local._data['blattam-rail-left-hidden'] = " + json.dumps(rail_left_hidden) + ";")
+    if rail_right_hidden is not None:
+        init.append("chrome.storage.local._data['blattam-rail-right-hidden'] = " + json.dumps(rail_right_hidden) + ";")
     if custom_theme is not None:
         init.append("chrome.storage.local._data['blattam-custom-theme'] = " + json.dumps(custom_theme, ensure_ascii=False) + ";")
     if presets is not None:
@@ -5990,7 +6002,7 @@ class TestRailWarmOnCardDrag:
         self.page.wait_for_timeout(200)
 
     def _warm_state(self):
-        return json.loads(self.page.evaluate("""() => {
+        st = json.loads(self.page.evaluate("""() => {
           const r = document.getElementById('rail-right');
           return JSON.stringify({
             cls: r.classList.contains('rail-drag-over'),
@@ -5998,6 +6010,12 @@ class TestRailWarmOnCardDrag:
             ring: getComputedStyle(r).boxShadow
           });
         }"""))
+        # color-mix сериализует фон рейки как color(srgb …) — нормализуем к rgb()/rgba()
+        m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", st["bg"])
+        if m:
+            rgb = ", ".join(str(round(float(v) * 255)) for v in m.groups()[:3])
+            st["bg"] = "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
+        return st
 
     def _rail_point(self):
         return self.page.evaluate("""() => {
@@ -12572,6 +12590,15 @@ class TestRailLayout:
                 right: g(document.getElementById('rail-right'))
               });
             })()"""))
+            # color-mix сериализует фон как color(srgb r g b [/ a]) — нормализуем к rgb()/rgba()
+            def _norm(v):
+                m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", v)
+                if not m:
+                    return v
+                rgb = ", ".join(str(round(float(x) * 255)) for x in m.groups()[:3])
+                return "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
+            d["left"]["bg"] = _norm(d["left"]["bg"])
+            d["right"]["bg"] = _norm(d["right"]["bg"])
             assert d["token"] == hexv, (theme, d)
             assert d["left"]["bg"] == rgb, (theme, d)
             assert d["right"]["bg"] == rgb, (theme, d)
@@ -25137,7 +25164,7 @@ class TestSettingsScrollbar:
 # ==========================================
 
 class TestPresetProfiles:
-    """«Пресеты»: снапшот шести ключей внешнего вида (blattam-presets +
+    """«Пресеты»: снапшот одиннадцати ключей внешнего вида (blattam-presets +
     blattam-active-preset, local); активный сбрасывается при ручном изменении
     (сверка значений в syncActivePreset)."""
 
@@ -25171,7 +25198,10 @@ class TestPresetProfiles:
 
     def _data(self):
         return {"theme": "light", "customTheme": None, "bgImage": None,
-                "bgImageLeft": None, "bgImageRight": None, "tabColor": None}
+                "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
+                "cardOpacity": None, "railLeftOpacity": None,
+                "railRightOpacity": None, "railLeftHidden": False,
+                "railRightHidden": False}
 
     def _list_names(self):
         return json.loads(self.page.evaluate(
@@ -25200,7 +25230,9 @@ class TestPresetProfiles:
         assert presets[0]["id"].startswith("p")
         assert presets[0]["data"] == {"theme": "dark", "customTheme": {"--bg": "#abcdef"},
                                       "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
-                                      "tabColor": "#8a6d5c"}
+                                      "tabColor": "#8a6d5c", "cardOpacity": None,
+                                      "railLeftOpacity": None, "railRightOpacity": None,
+                                      "railLeftHidden": False, "railRightHidden": False}
         assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == presets[0]["id"]
         assert self._list_names() == ["Тёмный"]
         assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 1
@@ -25237,7 +25269,7 @@ class TestPresetProfiles:
         load_view(self.page, presets=[p], active_preset="pm")
         self._open()
         assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 1
-        # ручное изменение одного из шести ключей — «активен» снимается
+        # ручное изменение одного из одиннадцати ключей — «активен» снимается
         self.page.evaluate("chrome.storage.local.set({'blattam-tab-color': '#123456'})")
         self.page.wait_for_timeout(50)
         assert self.page.evaluate("'blattam-active-preset' in chrome.storage.local._data") is False
@@ -25308,9 +25340,158 @@ class TestPresetProfiles:
         btns = json.loads(self.page.evaluate(
             "JSON.stringify([...document.querySelectorAll('#preset-list .preset-row button')]"
             ".map(b => b.textContent.trim()))"))
-        assert btns == ["Apply", "Delete"]
+        assert btns == ["✓", "↻", "✕"]
+        labels = json.loads(self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#preset-list .preset-row button')]"
+            ".map(b => b.getAttribute('aria-label')))"))
+        assert labels == ["Apply", "Update preset", "Delete"]
         assert self.page.evaluate(
             "document.querySelector('#preset-list .preset-badge').textContent") == "active"
+
+    def test_save_same_name_overwrites(self):
+        p1 = {"id": "p1", "name": "Тёмный", "createdAt": 1, "data": self._data()}
+        load_view(self.page, theme="dark", presets=[p1])
+        self._open()
+        self.page.locator("#preset-name-input").fill("Тёмный")
+        self.page.locator("#preset-save-btn").click()
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 1
+        assert presets[0]["id"] == "p1"
+        assert presets[0]["name"] == "Тёмный"
+        assert presets[0]["createdAt"] == 1
+        assert presets[0]["data"]["theme"] == "dark"
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p1"
+
+    def test_save_same_name_case_insensitive(self):
+        p1 = {"id": "p1", "name": "My Look", "createdAt": 7, "data": self._data()}
+        load_view(self.page, theme="dark", presets=[p1])
+        self._open()
+        self.page.locator("#preset-name-input").fill("  my look  ")
+        self.page.locator("#preset-save-btn").click()
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 1
+        assert presets[0]["id"] == "p1"
+        assert presets[0]["name"] == "My Look"
+        assert presets[0]["createdAt"] == 7
+        assert presets[0]["data"]["theme"] == "dark"
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p1"
+
+    def test_save_new_name_adds_second(self):
+        p1 = {"id": "p1", "name": "One", "createdAt": 1, "data": self._data()}
+        load_view(self.page, theme="dark", presets=[p1])
+        self._open()
+        self.page.locator("#preset-name-input").fill("New")
+        self.page.locator("#preset-save-btn").click()
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 2
+        assert presets[0] == p1
+        assert presets[1]["name"] == "New"
+        assert presets[1]["data"]["theme"] == "dark"
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == presets[1]["id"]
+
+    def test_update_button_overwrites_data(self):
+        p1_data = dict(self._data(), tabColor="#111111")
+        p1 = {"id": "p1", "name": "One", "createdAt": 1, "data": p1_data}
+        p2 = {"id": "p2", "name": "Two", "createdAt": 2, "data": self._data()}
+        load_view(self.page, theme="dark", tab_color="#abcdef", presets=[p1, p2], active_preset="p1")
+        self._open()
+        self.page.evaluate("document.querySelectorAll('#preset-list .preset-update')[1].click()")
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 2
+        assert presets[0] == p1
+        assert presets[1]["id"] == "p2"
+        assert presets[1]["name"] == "Two"
+        assert presets[1]["createdAt"] == 2
+        assert presets[1]["data"] == {"theme": "dark", "customTheme": None, "bgImage": None,
+                                      "bgImageLeft": None, "bgImageRight": None, "tabColor": "#abcdef",
+                                      "cardOpacity": None, "railLeftOpacity": None,
+                                      "railRightOpacity": None, "railLeftHidden": False,
+                                      "railRightHidden": False}
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p2"
+
+    def test_update_active_preset(self):
+        p1 = {"id": "p1", "name": "One", "createdAt": 1, "data": self._data()}
+        load_view(self.page, theme="dark", presets=[p1], active_preset="p1")
+        self._open()
+        self.page.evaluate("document.querySelectorAll('#preset-list .preset-update')[0].click()")
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 1
+        assert presets[0]["data"]["theme"] == "dark"
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p1"
+        assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 1
+
+    def test_row_buttons_are_compact_icons(self):
+        p1 = {"id": "p1", "name": "One", "createdAt": 1, "data": self._data()}
+        load_view(self.page, presets=[p1], active_preset="p1")
+        self._inject_real_styles()
+        self._open()
+        info = json.loads(self.page.evaluate(
+            "JSON.stringify((() => { const row = document.querySelector('#preset-list .preset-row');"
+            " const btns = [...row.querySelectorAll('button')];"
+            " return { texts: btns.map(b => b.textContent.trim()),"
+            " labels: btns.map(b => b.getAttribute('aria-label')),"
+            " icons: row.querySelectorAll('.preset-icon-btn').length,"
+            " height: row.getBoundingClientRect().height }; })())"))
+        assert info["texts"] == ["✓", "↻", "✕"]
+        assert info["labels"] == ["Применить", "Обновить пресет", "Удалить"]
+        assert info["icons"] == 3
+        assert info["height"] < 40
+
+    def test_save_captures_opacity_and_hidden(self):
+        load_view(self.page, card_opacity=0.6, rail_left_opacity=0.5,
+                  rail_right_opacity=0.8, rail_left_hidden=True,
+                  rail_right_hidden=False)
+        self._open()
+        self.page.locator("#preset-name-input").fill("Прозрачный")
+        self.page.locator("#preset-save-btn").click()
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert len(presets) == 1
+        assert presets[0]["data"]["cardOpacity"] == 0.6
+        assert presets[0]["data"]["railLeftOpacity"] == 0.5
+        assert presets[0]["data"]["railRightOpacity"] == 0.8
+        assert presets[0]["data"]["railLeftHidden"] is True
+        assert presets[0]["data"]["railRightHidden"] is False
+
+    def test_apply_preset_restores_opacity_and_hidden(self):
+        data = dict(self._data(), cardOpacity=0.6, railLeftOpacity=0.5,
+                    railRightOpacity=0.4, railLeftHidden=True,
+                    railRightHidden=True)
+        p = {"id": "po", "name": "O", "createdAt": 1, "data": data}
+        load_view(self.page, presets=[p])
+        self._open()
+        self.page.locator("#preset-list .preset-apply").first.click()
+        self.page.wait_for_timeout(50)
+        assert read_local(self.page, "blattam-card-opacity") == 0.6
+        assert read_local(self.page, "blattam-rail-left-opacity") == 0.5
+        assert read_local(self.page, "blattam-rail-right-opacity") == 0.4
+        assert read_local(self.page, "blattam-rail-left-hidden") is True
+        assert read_local(self.page, "blattam-rail-right-hidden") is True
+        assert self.page.evaluate("document.body.classList.contains('rails-left-hidden')")
+        assert self.page.evaluate("document.body.classList.contains('rails-right-hidden')")
+
+    def test_apply_old_preset_clears_new_keys(self):
+        # старый пресет только с шестью полями: новые ключи снимаются
+        data = {"theme": "light", "customTheme": None, "bgImage": None,
+                "bgImageLeft": None, "bgImageRight": None, "tabColor": None}
+        p = {"id": "pold", "name": "Old", "createdAt": 1, "data": data}
+        load_view(self.page, presets=[p], card_opacity=0.5,
+                  rail_left_hidden=True)
+        self._open()
+        self.page.locator("#preset-list .preset-apply").first.click()
+        self.page.wait_for_timeout(50)
+        assert self.page.evaluate("'blattam-card-opacity' in chrome.storage.local._data") is False
+        assert self.page.evaluate("'blattam-rail-left-hidden' in chrome.storage.local._data") is False
+        assert not self.page.evaluate("document.body.classList.contains('rails-left-hidden')")
+
+    def test_manual_opacity_change_clears_active(self):
+        p = {"id": "pm2", "name": "M", "createdAt": 1, "data": self._data()}
+        load_view(self.page, presets=[p], active_preset="pm2")
+        self._open()
+        assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 1
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-opacity': 0.7})")
+        self.page.wait_for_timeout(50)
+        assert self.page.evaluate("'blattam-active-preset' in chrome.storage.local._data") is False
+        assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 0
 # ==========================================
 #  VIEW.JS: ГОРЯЧИЕ КЛАВИШИ — настройка хоткеев в настройках
 # ==========================================
@@ -26367,14 +26548,16 @@ class TestFaqSyncScope:
 
 class TestPresetImportExport:
     """Кастомизация → «Пресеты»: экспорт ТЕКУЩЕГО вида в blatttabs-preset.json
-    (app/type/version/data, data = формат пресета — 6 полей) + импорт
+    (app/type/version/data, data = формат пресета — 11 полей) + импорт
     JSON-файла → новый пресет с дефолтным именем. Валидация: data-объект
-    + типы 6 полей (theme строго light/dark), чужие поля отбрасываются.
+    + типы 11 полей (theme строго light/dark), чужие поля отбрасываются.
     Статус-строка #preset-status (ok/err, авто-скрытие 3s)."""
 
     VALID_DATA = {"theme": None, "customTheme": {"--bg": "#102030"},
                   "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
-                  "tabColor": None}
+                  "tabColor": None, "cardOpacity": None, "railLeftOpacity": None,
+                  "railRightOpacity": None, "railLeftHidden": False,
+                  "railRightHidden": False}
 
     @pytest.fixture(autouse=True)
     def _setup(self, page):
@@ -26434,10 +26617,16 @@ class TestPresetImportExport:
         assert obj["type"] == "preset"
         assert obj["version"] == 1
         assert set(obj["data"].keys()) == {"theme", "customTheme", "bgImage",
-                                           "bgImageLeft", "bgImageRight", "tabColor"}
-        # пустой view — все шесть полей null
+                                           "bgImageLeft", "bgImageRight", "tabColor",
+                                           "cardOpacity", "railLeftOpacity",
+                                           "railRightOpacity", "railLeftHidden",
+                                           "railRightHidden"}
+        # пустой view — все одиннадцать полей по умолчанию
         assert obj["data"] == {"theme": None, "customTheme": None, "bgImage": None,
-                               "bgImageLeft": None, "bgImageRight": None, "tabColor": None}
+                               "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
+                               "cardOpacity": None, "railLeftOpacity": None,
+                               "railRightOpacity": None, "railLeftHidden": False,
+                               "railRightHidden": False}
 
     def test_export_reflects_state(self):
         load_view(self.page, theme="dark", custom_theme={"--bg": "#112233"},
@@ -26575,6 +26764,35 @@ class TestPresetImportExport:
             "document.getElementById('preset-status').textContent") == ""
 
 
+
+    def test_import_with_new_fields(self):
+        data = dict(self.VALID_DATA, cardOpacity=0.6, railLeftOpacity=0.5,
+                    railRightOpacity=0.4, railLeftHidden=True,
+                    railRightHidden=False)
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-newfields.json", json.dumps(
+            {"app": "blatttabs", "type": "preset", "version": 1, "data": data})))
+        self._wait_status("nonempty")
+        assert self.page.evaluate(
+            "document.getElementById('preset-status').textContent") == \
+            self.page.evaluate("I18N.ru['preset_import_ok']")
+        self._wait_presets(1)
+        presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+        assert presets[0]["data"] == data
+
+    def test_import_bad_opacity_rejected(self):
+        # cardOpacity 0.1 < 0.3 — ниже допустимого диапазона
+        data = dict(self.VALID_DATA, cardOpacity=0.1)
+        load_view(self.page)
+        self._open()
+        self._set_file(self._write("import-badopacity.json", json.dumps(
+            {"app": "blatttabs", "type": "preset", "version": 1, "data": data})))
+        self._wait_status("nonempty")
+        assert self.page.evaluate(
+            "document.getElementById('preset-status').textContent") == \
+            self.page.evaluate("I18N.ru['preset_import_err']")
+        assert not self.page.evaluate("chrome.storage.local._data['blattam-presets']")
 # ==========================================
 #  Волна E: «Импорт с заменой» — полная замена данных файлом + FAQ faq6
 # ==========================================
@@ -29113,3 +29331,416 @@ class TestVerticalZonesSideBefore:
             assert d["prevName"] == "B1" and d["nextName"] == "B2", (i, d)
             assert abs(d["left"] - gL0) <= 2, (i, d)
         self._cancel_mouse()
+
+class TestRailsVisibility:
+    """Скрываемые рейки (edge-peek оверлей): тумблеры «Показать левую/правую
+    рейку» в «Размер и форма», ключи blattam-rail-*-hidden (local, по умолчанию
+    видима), схлопывание колонки сетки + fixed-peek по хотзоне 22px."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    TABS = [{"name": "GitHub", "url": "https://github.com"}]
+    BT = [{"id": "bt1", "title": "Wiki", "url": "https://wiki.example",
+           "favIconUrl": "https://fav.example/1.ico", "windowId": 1, "index": 0}]
+
+    def _inject_real_styles(self):
+        theme = load_file("theme.css")
+        html = load_file("view.html")
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(styles) => { var st = document.createElement('style'); st.textContent = styles; document.head.appendChild(st); }",
+            [theme + "\n" + style])
+
+    def _load(self, **kw):
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        load_view(self.page, tabs=self.TABS, **kw)
+        self._inject_real_styles()
+        self.page.wait_for_timeout(300)  # переход peek .18s + visibility-delay .18s
+
+    def _state(self):
+        return json.loads(self.page.evaluate("""(() => {
+          const col = getComputedStyle(document.querySelector('.workspace')).gridTemplateColumns.split(' ');
+          const cp = document.getElementById('center-pane');
+          const grab = (id) => { const el = document.getElementById(id); if (!el) return null;
+            const cs = getComputedStyle(el);
+            return {position: cs.position, display: cs.display, visibility: cs.visibility, transform: cs.transform, peek: el.classList.contains('peek')}; };
+          return JSON.stringify({
+            col, body: document.body.className, centerW: cp ? cp.getBoundingClientRect().width : null,
+            centerBg: cp ? getComputedStyle(cp).backgroundImage : null,
+            left: grab('rail-left'), right: grab('rail-right'),
+            leftHot: getComputedStyle(document.getElementById('rail-left-hotzone')).display,
+            rightHot: getComputedStyle(document.getElementById('rail-right-hotzone')).display,
+            leftTgl: document.getElementById('rail-left-toggle') ? document.getElementById('rail-left-toggle').checked : null,
+            rightTgl: document.getElementById('rail-right-toggle') ? document.getElementById('rail-right-toggle').checked : null,
+          });
+        })()"""))
+
+    def _flip(self, sel):
+        self.page.evaluate("""(sel) => {
+          const t = document.querySelector(sel);
+          t.click();
+          t.dispatchEvent(new Event('change', {bubbles: true}));
+        }""", sel)
+
+    def test_default_both_visible(self):
+        self._load()
+        d = self._state()
+        assert "rails-left-hidden" not in d["body"] and "rails-right-hidden" not in d["body"], d
+        assert d["col"] == ["220px", "1030px", "190px"], d
+        assert d["leftTgl"] is True and d["rightTgl"] is True, d
+
+    def test_seeded_left_hidden_collapses_grid(self):
+        self._load(rail_left_hidden=True)
+        d = self._state()
+        assert "rails-left-hidden" in d["body"] and "rails-right-hidden" not in d["body"], d
+        assert d["col"][0] == "0px", d
+        assert abs(d["centerW"] - (1440 - 190)) <= 3, d
+        assert d["left"]["position"] == "fixed" and d["left"]["visibility"] == "hidden", d
+        assert d["left"]["transform"] != "none" and ("-102%" in d["left"]["transform"] or "-224" in d["left"]["transform"] or d["left"]["transform"].startswith("matrix(-")), d
+        assert d["right"]["position"] == "relative" and d["right"]["display"] == "flex", d
+        assert d["leftTgl"] is False and d["rightTgl"] is True, d
+        assert d["leftHot"] == "block", d
+
+    def test_seeded_right_hidden_collapses_grid(self):
+        self._load(rail_right_hidden=True)
+        d = self._state()
+        assert "rails-right-hidden" in d["body"] and "rails-left-hidden" not in d["body"], d
+        assert d["col"][2] == "0px", d
+        assert abs(d["centerW"] - (1440 - 220)) <= 3, d
+        assert d["right"]["position"] == "fixed" and d["right"]["visibility"] == "hidden", d
+        assert d["right"]["transform"] != "none" and ("102%" in d["right"]["transform"] or "193" in d["right"]["transform"] or d["right"]["transform"].startswith("matrix(193") or "matrix(1" in d["right"]["transform"]), d
+        assert d["left"]["position"] == "relative" and d["left"]["display"] == "flex", d
+        assert d["rightTgl"] is False and d["leftTgl"] is True, d
+        assert d["rightHot"] == "block", d
+
+    def test_seeded_both_hidden_center_full_width(self):
+        self._load(rail_left_hidden=True, rail_right_hidden=True)
+        d = self._state()
+        assert d["col"][0] == "0px" and d["col"][2] == "0px", d
+        assert abs(d["centerW"] - 1440) <= 3, d
+
+    def test_toggle_left_writes_storage_and_applies(self):
+        self._load()
+        self.page.evaluate("document.getElementById('settings-btn').click()")
+        self.page.wait_for_timeout(120)
+        self._flip("#rail-left-toggle")
+        assert read_local(self.page, "blattam-rail-left-hidden") is True
+        assert self.page.evaluate("document.body.classList.contains('rails-left-hidden')") is True
+        self._flip("#rail-left-toggle")
+        assert read_local(self.page, "blattam-rail-left-hidden") is False
+        assert self.page.evaluate("document.body.classList.contains('rails-left-hidden')") is False
+
+    def test_toggle_right_writes_storage(self):
+        self._load()
+        self.page.evaluate("document.getElementById('settings-btn').click()")
+        self.page.wait_for_timeout(120)
+        self._flip("#rail-right-toggle")
+        assert read_local(self.page, "blattam-rail-right-hidden") is True
+        assert self.page.evaluate("document.body.classList.contains('rails-right-hidden')") is True
+        self._flip("#rail-right-toggle")
+        assert read_local(self.page, "blattam-rail-right-hidden") is False
+        assert self.page.evaluate("document.body.classList.contains('rails-right-hidden')") is False
+
+    def test_hotzone_peeks_left_rail(self):
+        self._load(rail_left_hidden=True)
+        self.page.locator("#rail-left-hotzone").hover()
+        self.page.wait_for_timeout(60)
+        d = self._state()
+        assert d["left"]["peek"] is True and d["left"]["visibility"] == "visible", d
+        self.page.mouse.move(700, 400)
+        self.page.wait_for_timeout(60)
+        assert self.page.evaluate("document.getElementById('rail-left').classList.contains('peek')") is False
+
+    def test_hotzone_peeks_right_rail(self):
+        self._load(rail_right_hidden=True)
+        self.page.mouse.move(1435, 450)
+        self.page.wait_for_timeout(60)
+        d = self._state()
+        assert d["right"]["peek"] is True and d["right"]["visibility"] == "visible", d
+        self.page.mouse.move(700, 400)
+        self.page.wait_for_timeout(60)
+        assert self.page.evaluate("document.getElementById('rail-right').classList.contains('peek')") is False
+
+    def test_hidden_rail_functionality_intact(self):
+        self._load(rail_left_hidden=True, rail_right_hidden=True, browser_tabs=self.BT)
+        d = json.loads(self.page.evaluate("""(() => JSON.stringify({
+          search: !!document.getElementById('search'), settings: !!document.getElementById('settings-btn'),
+          exportBtn: !!document.getElementById('export-btn'), trash: !!document.getElementById('trash-btn'),
+          account: !!document.getElementById('account-slot'),
+          railTitles: [...document.querySelectorAll('#browser-tabs-list .bt-tab .bt-title')].map(e => e.textContent)
+        }))()"""))
+        assert all([d["search"], d["settings"], d["exportBtn"], d["trash"], d["account"]]), d
+        assert d["railTitles"] == ["Wiki"], d
+        self.page.evaluate("document.getElementById('settings-btn').click()")
+        self.page.wait_for_timeout(120)
+        assert self.page.evaluate("document.getElementById('settings-modal').classList.contains('open')") is True
+
+    def test_i18n_en_labels(self):
+        self._load(lang="en")
+        d = json.loads(self.page.evaluate("""(() => JSON.stringify({
+          labels: [...document.querySelectorAll('#cust-geo-section .qs-row .qs-t')].map(e => e.textContent),
+          leftAria: document.getElementById('rail-left-hotzone-btn').getAttribute('aria-label'),
+          rightAria: document.getElementById('rail-right-hotzone-btn').getAttribute('aria-label')
+        }))()"""))
+        assert d["labels"] == ["Show left rail", "Show right rail"], d
+        assert d["leftAria"] == "Show left rail" and d["rightAria"] == "Show right rail", d
+
+    def test_background_image_full_width_when_both_hidden(self):
+        self._load(bg="data:image/png;base64,iVBORw0KGgo=", rail_left_hidden=True, rail_right_hidden=True)
+        d = self._state()
+        assert "data:image" in (d["centerBg"] or ""), d
+        assert "rails-left-hidden" in d["body"] and "rails-right-hidden" in d["body"], d
+        assert abs(d["centerW"] - 1440) <= 3, d
+
+    def test_mobile_right_hidden_stays_hidden(self):
+        self.page.set_viewport_size({"width": 600, "height": 900})
+        load_view(self.page, tabs=self.TABS, rail_right_hidden=True)
+        self._inject_real_styles()
+        self.page.wait_for_timeout(120)
+        assert self.page.evaluate("getComputedStyle(document.getElementById('rail-right')).display") == "none"
+        assert self.page.evaluate("getComputedStyle(document.getElementById('rail-right-hotzone')).display") == "none"
+
+# ==========================================
+#  ПРОЗРАЧНОСТЬ СОХРАНЁННЫХ ВКЛАДОК (blattam-card-opacity)
+# ==========================================
+
+class TestCardOpacity:
+    """Слайдер «Прозрачность вкладок» (#cust-card-opacity, 30–100%): whole-card
+    opacity .tab-card через токен --card-opacity, ключ chrome.storage.local
+    blattam-card-opacity (число 0.3–1.0, отсутствует = 1)."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self.page_errors = []
+        self._on_pageerror = lambda exc: self.page_errors.append(str(exc))
+        self.page.on("pageerror", self._on_pageerror)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        self.page.remove_listener("pageerror", self._on_pageerror)
+
+    def _inject_css(self):
+        theme = load_file("theme.css")
+        html = load_file("view.html")
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(styles) => { var st = document.createElement('style'); st.textContent = styles;"
+            " (document.head || document.documentElement).appendChild(st); }",
+            [theme + "\n" + style])
+
+    def _load(self, **kw):
+        load_view(self.page, **kw)
+        self._inject_css()
+
+    def _tabs(self, n=1):
+        return [{"name": f"Вкладка {i}", "url": f"https://example.com/{i}",
+                 "comment": f"коммент {i}"} for i in range(1, n + 1)]
+
+    def _opacity(self):
+        return self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).opacity")
+
+    def _stored(self):
+        return read_local(self.page, "blattam-card-opacity")
+
+    def _set_slider(self, val):
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-card-opacity');"
+            " i.value = " + json.dumps(str(val)) + ";"
+            " i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+    def test_default_opacity_1(self):
+        self._load(tabs=self._tabs())
+        assert self._opacity() == "1"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "100"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity-val').textContent") == "100%"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") == "none"
+        assert self._stored() is None
+
+    def test_seeded_opacity_applies(self):
+        self._load(tabs=self._tabs(), card_opacity=0.55)
+        assert self._opacity() == "0.55"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "55"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity-val').textContent") == "55%"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") != "none"
+
+    def test_slider_input_writes_and_applies(self):
+        self._load(tabs=self._tabs())
+        self._set_slider(60)
+        assert self._opacity() == "0.6"
+        assert self._stored() == 0.6
+
+    def test_slider_back_to_100_removes_key(self):
+        self._load(tabs=self._tabs(), card_opacity=0.5)
+        self._set_slider(100)
+        assert self._stored() is None
+        assert self._opacity() == "1"
+
+    def test_reset_button_restores_1(self):
+        self._load(tabs=self._tabs(), card_opacity=0.4)
+        # Кнопка живёт в DOM модалки настроек (модалка display:none) — Playwright
+        # клик по скрытому элементу не пройдёт, вызываем .click() напрямую.
+        self.page.evaluate("document.getElementById('cust-card-opacity-reset').click()")
+        assert self._stored() is None
+        assert self._opacity() == "1"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") == "none"
+
+    def test_onchanged_applies(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-opacity': 0.7})")
+        assert self._opacity() == "0.7"
+
+    def test_clamp_low(self):
+        self._load(tabs=self._tabs(), card_opacity=0.1)
+        assert self._opacity() == "0.3"
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "30"
+
+    def test_en_label(self):
+        self._load(tabs=self._tabs(), lang="en")
+        label = self.page.evaluate(
+            "document.getElementById('cust-card-opacity').closest('label')"
+            ".querySelector('.cust-lbl').textContent")
+        assert label == "Saved tab opacity"
+
+
+# ==========================================
+#  ПРОЗРАЧНОСТЬ ФОНА РЕЕК (blattam-rail-{left,right}-opacity)
+# ==========================================
+
+class TestRailOpacity:
+    """Слайдеры «Прозрачность фона левой/правой рейки» (#cust-rail-{left,right}-opacity,
+    0–100% step 5): гасится ТОЛЬКО background-color рейки через color-mix по
+    токенам --rail-{left,right}-opacity; содержимое рейки и сам элемент
+    (opacity) остаются непрозрачными. Ключи chrome.storage.local
+    blattam-rail-left-opacity / blattam-rail-right-opacity (число 0–1,
+    отсутствует = 1)."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self.page_errors = []
+        self._on_pageerror = lambda exc: self.page_errors.append(str(exc))
+        self.page.on("pageerror", self._on_pageerror)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        self.page.remove_listener("pageerror", self._on_pageerror)
+
+    def _inject_css(self):
+        theme = load_file("theme.css")
+        html = load_file("view.html")
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(styles) => { var st = document.createElement('style'); st.textContent = styles;"
+            " (document.head || document.documentElement).appendChild(st); }",
+            [theme + "\n" + style])
+
+    def _load(self, **kw):
+        load_view(self.page, **kw)
+        self._inject_css()
+
+    def _tabs(self, n=1):
+        return [{"name": f"Вкладка {i}", "url": f"https://example.com/{i}",
+                 "comment": f"коммент {i}"} for i in range(1, n + 1)]
+
+    def _bg(self, which):
+        # color-mix сериализуется Chromium как color(srgb r g b [/ a]) —
+        # нормализуем к rgb()/rgba() для ассертов на значения --rail-bg.
+        raw = self.page.evaluate(
+            "getComputedStyle(document.getElementById('rail-" + which + "')).backgroundColor")
+        m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", raw)
+        if not m:
+            return raw
+        rgb = ", ".join(str(round(float(v) * 255)) for v in m.groups()[:3])
+        return "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
+
+    def _opacity(self, which):
+        return self.page.evaluate(
+            "getComputedStyle(document.getElementById('rail-" + which + "')).opacity")
+
+    def _stored(self, which):
+        return read_local(self.page, "blattam-rail-" + which + "-opacity")
+
+    def _set_slider(self, which, val):
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-rail-" + which + "-opacity');"
+            " i.value = " + json.dumps(str(val)) + ";"
+            " i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+    def test_default_opacity_1(self):
+        self._load(tabs=self._tabs())
+        assert self._bg("left") == "rgb(244, 242, 240)"
+        assert self._bg("right") == "rgb(244, 242, 240)"
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity').value") == "100"
+        assert self.page.evaluate("document.getElementById('cust-rail-right-opacity').value") == "100"
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity-val').textContent") == "100%"
+        assert self.page.evaluate("document.getElementById('cust-rail-right-opacity-val').textContent") == "100%"
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity-reset').style.display") == "none"
+        assert self.page.evaluate("document.getElementById('cust-rail-right-opacity-reset').style.display") == "none"
+
+    def test_seeded_left_opacity(self):
+        self._load(tabs=self._tabs(), rail_left_opacity=0.5)
+        assert self._bg("left") == "rgba(244, 242, 240, 0.5)"
+        assert self._bg("right") == "rgb(244, 242, 240)"
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity').value") == "50"
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity-reset').style.display") != "none"
+
+    def test_seeded_right_opacity(self):
+        self._load(tabs=self._tabs(), rail_right_opacity=0.25)
+        assert self._bg("right") == "rgba(244, 242, 240, 0.25)"
+        assert self._bg("left") == "rgb(244, 242, 240)"
+
+    def test_slider_input_writes_and_applies(self):
+        self._load(tabs=self._tabs())
+        self._set_slider("left", 60)
+        assert self._bg("left") == "rgba(244, 242, 240, 0.6)"
+        assert self._stored("left") == 0.6
+
+    def test_slider_to_100_removes_key(self):
+        self._load(tabs=self._tabs(), rail_left_opacity=0.5)
+        self._set_slider("left", 100)
+        assert self._stored("left") is None
+        assert self._bg("left") == "rgb(244, 242, 240)"
+
+    def test_reset_button_restores_1(self):
+        self._load(tabs=self._tabs(), rail_right_opacity=0.4)
+        self.page.evaluate("document.getElementById('cust-rail-right-opacity-reset').click()")
+        assert self._stored("right") is None
+        assert self._bg("right") == "rgb(244, 242, 240)"
+
+    def test_onchanged_applies(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate("chrome.storage.local.set({'blattam-rail-right-opacity': 0.7})")
+        assert self._bg("right") == "rgba(244, 242, 240, 0.7)"
+
+    def test_contents_stay_opaque(self):
+        self._load(tabs=self._tabs(), rail_left_opacity=0.4, rail_right_opacity=0.4,
+                   browser_tabs=[
+                       {"id": 101, "title": "A", "url": "https://a.example", "windowId": 1, "index": 0},
+                       {"id": 102, "title": "B", "url": "https://b.example", "windowId": 1, "index": 1},
+                   ])
+        assert self._bg("left") == "rgba(244, 242, 240, 0.4)"
+        assert self._bg("right") == "rgba(244, 242, 240, 0.4)"
+        assert self._opacity("left") == "1"
+        assert self._opacity("right") == "1"
+        assert self.page.evaluate("getComputedStyle(document.getElementById('search')).opacity") == "1"
+
+    def test_en_labels(self):
+        self._load(tabs=self._tabs(), lang="en")
+        left = self.page.evaluate(
+            "document.getElementById('cust-rail-left-opacity').closest('label')"
+            ".querySelector('.cust-lbl').textContent")
+        right = self.page.evaluate(
+            "document.getElementById('cust-rail-right-opacity').closest('label')"
+            ".querySelector('.cust-lbl').textContent")
+        assert left == "Left rail background opacity"
+        assert right == "Right rail background opacity"

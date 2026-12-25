@@ -96,6 +96,31 @@ chrome.storage.local.get(['blattam-bg-image-left', 'blattam-bg-image-right'], (r
   applyRailBackgroundImage('left', result['blattam-bg-image-left'] || '');
   applyRailBackgroundImage('right', result['blattam-bg-image-right'] || '');
 });
+// === Скрытие реек (edge-peek оверлей) ===
+// blattam-rail-left-hidden / blattam-rail-right-hidden (local, boolean,
+// по умолчанию видима — ключ отсутствует или false). Скрытая рейка не
+// удаляется из DOM: колонка сетки схлопывается, рейка становится
+// фиксированным оверлеем у края и появляется по хотзоне / фокусу.
+// checked тумблера = рейка ВИДИМА (hidden = !checked).
+let railLeftHidden = false;
+let railRightHidden = false;
+function applyRailsVisibility(leftHidden, rightHidden) {
+  railLeftHidden = leftHidden === true;
+  railRightHidden = rightHidden === true;
+  document.body.classList.toggle('rails-left-hidden', railLeftHidden);
+  document.body.classList.toggle('rails-right-hidden', railRightHidden);
+  const leftTgl = document.getElementById('rail-left-toggle');
+  if (leftTgl) leftTgl.checked = !railLeftHidden;
+  const rightTgl = document.getElementById('rail-right-toggle');
+  if (rightTgl) rightTgl.checked = !railRightHidden;
+  const leftRail = document.getElementById('rail-left');
+  if (leftRail) leftRail.classList.remove('peek');
+  const rightRail = document.getElementById('rail-right');
+  if (rightRail) rightRail.classList.remove('peek');
+}
+chrome.storage.local.get(['blattam-rail-left-hidden', 'blattam-rail-right-hidden'], (result) => {
+  applyRailsVisibility(result['blattam-rail-left-hidden'] === true, result['blattam-rail-right-hidden'] === true);
+});
 // Быстрый поиск (настройки → «Общие» → «Поиск»): blattam-quick-search (local), по умолчанию off.
 let quickSearchOn = false;
 // Автофокус в поиск (настройки → «Общие» → «Поиск»): blattam-search-focus (local), по умолчанию off.
@@ -184,6 +209,54 @@ function applyTabCardColor(hex) {
 chrome.storage.local.get(['blattam-tab-color'], (result) => {
   applyTabCardColor(result['blattam-tab-color'] || '');
 });
+
+// === Прозрачность вкладок (кастомная прозрачность карточек) ===
+// blattam-card-opacity — число 0.3–1.0 (отсутствует = 1, непрозрачно).
+// Применяем инлайн-стилем documentElement (переопределяет --card-opacity),
+// поэтому переживает перерисовку карточек и смену темы — как blattam-tab-color.
+function applyCardOpacity(v) {
+  const root = document.documentElement;
+  let n = Number(v); if (!isFinite(n)) n = 1;
+  n = Math.min(1, Math.max(0.3, n));
+  if (n >= 1) root.style.removeProperty('--card-opacity'); else root.style.setProperty('--card-opacity', String(n));
+  const input = document.getElementById('cust-card-opacity');
+  const val = document.getElementById('cust-card-opacity-val');
+  const reset = document.getElementById('cust-card-opacity-reset');
+  if (input) input.value = String(Math.round(n * 100));
+  if (val) val.textContent = Math.round(n * 100) + '%';
+  if (reset) reset.style.display = n >= 1 ? 'none' : '';
+}
+
+chrome.storage.local.get(['blattam-card-opacity'], (result) => {
+  applyCardOpacity(result['blattam-card-opacity']);
+});
+
+// === Прозрачность ФОНА реек (кастомизация фона, а не самих элементов) ===
+// blattam-rail-left-opacity / blattam-rail-right-opacity — число 0–1
+// (отсутствует = 1, непрозрачно). Токены --rail-left-opacity /
+// --rail-right-opacity через color-mix в .rail-left/.rail-right гасят ТОЛЬКО
+// background-color рейки — содержимое (поиск, кнопки, аккаунт, зеркало
+// вкладок) остаётся полностью непрозрачным. Применяем инлайн-стилем
+// documentElement (переопределяет токены), как applyCardOpacity.
+function applyRailOpacity(which, v) {
+  const root = document.documentElement;
+  let n = Number(v); if (!isFinite(n)) n = 1;
+  n = Math.min(1, Math.max(0, n));
+  const token = '--rail-' + which + '-opacity';
+  if (n >= 1) root.style.removeProperty(token); else root.style.setProperty(token, String(n));
+  const input = document.getElementById('cust-rail-' + which + '-opacity');
+  const val = document.getElementById('cust-rail-' + which + '-opacity-val');
+  const reset = document.getElementById('cust-rail-' + which + '-opacity-reset');
+  if (input) input.value = String(Math.round(n * 100));
+  if (val) val.textContent = Math.round(n * 100) + '%';
+  if (reset) reset.style.display = n >= 1 ? 'none' : '';
+}
+
+chrome.storage.local.get(['blattam-rail-left-opacity', 'blattam-rail-right-opacity'], (r) => {
+  applyRailOpacity('left', r['blattam-rail-left-opacity']);
+  applyRailOpacity('right', r['blattam-rail-right-opacity']);
+});
+
 
 // === Кастомизация визуала (blattam-custom-theme) ===
 // Один local-ключ: объект «управляемые токены → значения» (цвета — hex,
@@ -470,6 +543,52 @@ function setRailDragClass(on) {
 }
 const browserTabsList = document.getElementById('browser-tabs-list'); // рейка: список открытых вкладок
 const railRight = document.getElementById('rail-right'); // правая рейка — цель дропа карточки (открыть сайт фоном)
+// === Peek скрытых реек по хотзоне / фокусу ===
+// .peek добавляется, пока указатель или фокус внутри хотзоны ИЛИ рейки;
+// драг карточки на край (dragover хотзоны) тоже раскрывает рейку-мишень.
+const railPeekState = { left: { hot: false, rail: false }, right: { hot: false, rail: false } };
+function updateRailPeek(which) {
+  const rail = document.getElementById('rail-' + which);
+  if (!rail) return;
+  rail.classList.toggle('peek', !!(railPeekState[which].hot || railPeekState[which].rail));
+}
+function setRailPeekHover(which, source, on) {
+  railPeekState[which][source] = on;
+  updateRailPeek(which);
+}
+function bindRailPeek(which) {
+  const hot = document.getElementById('rail-' + which + '-hotzone');
+  const rail = document.getElementById('rail-' + which);
+  if (hot) {
+    hot.addEventListener('mouseenter', () => setRailPeekHover(which, 'hot', true));
+    hot.addEventListener('mouseleave', () => setRailPeekHover(which, 'hot', false));
+    hot.addEventListener('focusin', () => setRailPeekHover(which, 'hot', true));
+    hot.addEventListener('focusout', (e) => {
+      if (rail && (e.relatedTarget instanceof Node) && rail.contains(e.relatedTarget)) return;
+      setRailPeekHover(which, 'hot', false);
+    });
+    hot.addEventListener('dragover', () => setRailPeekHover(which, 'hot', true));
+  }
+  if (rail) {
+    rail.addEventListener('mouseenter', () => setRailPeekHover(which, 'rail', true));
+    rail.addEventListener('mouseleave', () => setRailPeekHover(which, 'rail', false));
+    rail.addEventListener('focusin', () => setRailPeekHover(which, 'rail', true));
+    rail.addEventListener('focusout', (e) => {
+      if (hot && (e.relatedTarget instanceof Node) && hot.contains(e.relatedTarget)) return;
+      setRailPeekHover(which, 'rail', false);
+    });
+  }
+}
+bindRailPeek('left');
+bindRailPeek('right');
+document.addEventListener('dragend', () => {
+  ['left', 'right'].forEach((which) => {
+    railPeekState[which].hot = false;
+    railPeekState[which].rail = false;
+    updateRailPeek(which);
+  });
+});
+
 let btDragItem = null; // элемент рейки, который тащат (cleanup по id переживает перерисовку)
 let btDragHeight = 30; // высота элемента ДО display:none (размер заглушки)
 let btDropCommitted = false; // дроп обработан (рейка/центр) — ложный клик гасится
@@ -878,8 +997,11 @@ function openSettingsModal() {
   setSettingsSection('appearance'); // при каждом открытии — «Внешний вид»
   renderPresetList();
   // пикер «Цвет вкладок» показывает актуальное значение (из local-хранилища)
-  chrome.storage.local.get(['blattam-tab-color'], (r) => {
+  chrome.storage.local.get(['blattam-tab-color', 'blattam-card-opacity', 'blattam-rail-left-opacity', 'blattam-rail-right-opacity'], (r) => {
     applyTabCardColor(r['blattam-tab-color'] || '');
+    applyCardOpacity(r['blattam-card-opacity']);
+    applyRailOpacity('left', r['blattam-rail-left-opacity']);
+    applyRailOpacity('right', r['blattam-rail-right-opacity']);
   });
   // пикеры кастомизации — актуальные значения (из local-хранилища)
   chrome.storage.local.get(['blattam-custom-theme'], (r) => {
@@ -925,9 +1047,9 @@ settingsNavItems.forEach((btn) => {
 });
 
 // «Пресеты» — профили внешнего вида (blattam-presets + blattam-active-preset, local).
-// Пресет — снапшот шести ключей: тема / кастомные цвета-геометрия / три фона / цвет вкладок.
+// Пресет — снапшот одиннадцати ключей: тема / кастомные цвета-геометрия / три фона / цвет вкладок / прозрачность вкладок и фонов реек / скрытие реек.
 // Активный пресет сбрасывается, когда вид поменяли вручную (сравнение значений).
-const PRESET_KEYS = ['blattam-theme', 'blattam-custom-theme', 'blattam-bg-image', 'blattam-bg-image-left', 'blattam-bg-image-right', 'blattam-tab-color'];
+const PRESET_KEYS = ['blattam-theme', 'blattam-custom-theme', 'blattam-bg-image', 'blattam-bg-image-left', 'blattam-bg-image-right', 'blattam-tab-color', 'blattam-card-opacity', 'blattam-rail-left-opacity', 'blattam-rail-right-opacity', 'blattam-rail-left-hidden', 'blattam-rail-right-hidden'];
 function presetCollectData(r) {
   return {
     theme: r['blattam-theme'] || null,
@@ -935,16 +1057,24 @@ function presetCollectData(r) {
     bgImage: r['blattam-bg-image'] || null,
     bgImageLeft: r['blattam-bg-image-left'] || null,
     bgImageRight: r['blattam-bg-image-right'] || null,
-    tabColor: r['blattam-tab-color'] || null
+    tabColor: r['blattam-tab-color'] || null,
+    cardOpacity: (typeof r['blattam-card-opacity'] === 'number' && isFinite(r['blattam-card-opacity'])) ? r['blattam-card-opacity'] : null,
+    railLeftOpacity: (typeof r['blattam-rail-left-opacity'] === 'number' && isFinite(r['blattam-rail-left-opacity'])) ? r['blattam-rail-left-opacity'] : null,
+    railRightOpacity: (typeof r['blattam-rail-right-opacity'] === 'number' && isFinite(r['blattam-rail-right-opacity'])) ? r['blattam-rail-right-opacity'] : null,
+    railLeftHidden: r['blattam-rail-left-hidden'] === true,
+    railRightHidden: r['blattam-rail-right-hidden'] === true
   };
 }
 
 function presetWriteData(data, done) {
-  const map = { theme: 'blattam-theme', customTheme: 'blattam-custom-theme', bgImage: 'blattam-bg-image', bgImageLeft: 'blattam-bg-image-left', bgImageRight: 'blattam-bg-image-right', tabColor: 'blattam-tab-color' };
+  const map = { theme: 'blattam-theme', customTheme: 'blattam-custom-theme', bgImage: 'blattam-bg-image', bgImageLeft: 'blattam-bg-image-left', bgImageRight: 'blattam-bg-image-right', tabColor: 'blattam-tab-color', cardOpacity: 'blattam-card-opacity', railLeftOpacity: 'blattam-rail-left-opacity', railRightOpacity: 'blattam-rail-right-opacity', railLeftHidden: 'blattam-rail-left-hidden', railRightHidden: 'blattam-rail-right-hidden' };
   const set = {}; const rm = [];
   Object.keys(map).forEach((f) => {
     const v = (data || {})[f];
-    const empty = (v === null || v === undefined) || (f === 'customTheme' && typeof v === 'object' && Object.keys(v).length === 0);
+    let empty;
+    if (f === 'railLeftHidden' || f === 'railRightHidden') empty = v !== true;
+    else if (f === 'cardOpacity' || f === 'railLeftOpacity' || f === 'railRightOpacity') empty = typeof v !== 'number' || !isFinite(v);
+    else empty = (v === null || v === undefined) || (f === 'customTheme' && typeof v === 'object' && Object.keys(v).length === 0);
     if (empty) rm.push(map[f]); else set[map[f]] = v;
   });
   if (!rm.length) { chrome.storage.local.set(set, done); return; }
@@ -980,13 +1110,24 @@ function renderPresetList() {
         row.appendChild(badge);
       }
       const applyBtn = document.createElement('button');
-      applyBtn.className = 'btn btn-ghost preset-apply';
-      applyBtn.textContent = t('preset_apply');
+      applyBtn.className = 'btn btn-ghost preset-apply preset-icon-btn';
+      applyBtn.textContent = '✓';
+      applyBtn.title = t('preset_apply');
+      applyBtn.setAttribute('aria-label', t('preset_apply'));
       applyBtn.addEventListener('click', () => applyPreset(p.id));
       row.appendChild(applyBtn);
+      const updBtn = document.createElement('button');
+      updBtn.className = 'btn btn-ghost preset-update preset-icon-btn';
+      updBtn.textContent = '↻';
+      updBtn.title = t('preset_update');
+      updBtn.setAttribute('aria-label', t('preset_update'));
+      updBtn.addEventListener('click', () => updatePreset(p.id));
+      row.appendChild(updBtn);
       const delBtn = document.createElement('button');
-      delBtn.className = 'btn btn-ghost preset-del';
-      delBtn.textContent = t('preset_delete');
+      delBtn.className = 'btn btn-ghost preset-del preset-icon-btn';
+      delBtn.textContent = '✕';
+      delBtn.title = t('preset_delete');
+      delBtn.setAttribute('aria-label', t('preset_delete'));
       delBtn.addEventListener('click', () => deletePreset(p.id));
       row.appendChild(delBtn);
       list.appendChild(row);
@@ -998,11 +1139,28 @@ function savePresetAsNew() {
   const nameEl = document.getElementById('preset-name-input');
   chrome.storage.local.get(PRESET_KEYS.concat(['blattam-presets']), (r) => {
     const presets = r['blattam-presets'] || [];
-    const name = (nameEl.value || '').trim() || t('preset_default_name', { n: presets.length + 1 });
+    const typed = (nameEl.value || '').trim();
+    const existing = typed ? presets.find((p) => p.name && p.name.trim().toLowerCase() === typed.toLowerCase()) : null;
+    if (existing) {
+      existing.data = presetCollectData(r);
+      chrome.storage.local.set({ 'blattam-presets': presets, 'blattam-active-preset': existing.id });
+      nameEl.value = '';
+      return;
+    }
+    const name = typed || t('preset_default_name', { n: presets.length + 1 });
     const preset = { id: genId('p'), name: name, createdAt: Date.now(), data: presetCollectData(r) };
     presets.push(preset);
     chrome.storage.local.set({ 'blattam-presets': presets, 'blattam-active-preset': preset.id });
     nameEl.value = '';
+  });
+}
+function updatePreset(id) {
+  chrome.storage.local.get(PRESET_KEYS.concat(['blattam-presets']), (r) => {
+    const presets = r['blattam-presets'] || [];
+    const p = presets.find((x) => x.id === id);
+    if (!p) return;
+    p.data = presetCollectData(r);
+    chrome.storage.local.set({ 'blattam-presets': presets, 'blattam-active-preset': id });
   });
 }
 function applyPreset(id) {
@@ -1036,9 +1194,13 @@ function syncActivePreset() {
 }
 const presetSaveBtn = document.getElementById('preset-save-btn');
 if (presetSaveBtn) presetSaveBtn.addEventListener('click', savePresetAsNew);
+const presetNameInput = document.getElementById('preset-name-input');
+if (presetNameInput) presetNameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); savePresetAsNew(); }
+});
 
 // Экспорт/импорт пресетов: JSON-файл blatttabs-preset.json (app/type/version/data,
-// data = та же структура, что у preset.data — 6 полей). Экспорт = ТЕКУЩИЙ вид
+// data = та же структура, что у preset.data — 11 полей). Экспорт = ТЕКУЩИЙ вид
 // (не привязан к сохранённому пресету).
 const PRESET_FILE_NAME = 'blatttabs-preset.json';
 function buildPresetExport() {
@@ -1096,7 +1258,12 @@ function importPresetFile(file) {
       isBgImageOk(d.bgImage) &&
       isBgImageOk(d.bgImageLeft) &&
       isBgImageOk(d.bgImageRight) &&
-      (d.tabColor === null || (typeof d.tabColor === 'string' && hexRe.test(d.tabColor)));
+      (d.tabColor === null || (typeof d.tabColor === 'string' && hexRe.test(d.tabColor))) &&
+      (d.cardOpacity === undefined || d.cardOpacity === null || (typeof d.cardOpacity === 'number' && d.cardOpacity >= 0.3 && d.cardOpacity <= 1.0)) &&
+      (d.railLeftOpacity === undefined || d.railLeftOpacity === null || (typeof d.railLeftOpacity === 'number' && d.railLeftOpacity >= 0 && d.railLeftOpacity <= 1.0)) &&
+      (d.railRightOpacity === undefined || d.railRightOpacity === null || (typeof d.railRightOpacity === 'number' && d.railRightOpacity >= 0 && d.railRightOpacity <= 1.0)) &&
+      (d.railLeftHidden === undefined || typeof d.railLeftHidden === 'boolean') &&
+      (d.railRightHidden === undefined || typeof d.railRightHidden === 'boolean');
     if (!ok) { presetStatus(t('preset_import_err')); return; }
     const clean = {
       theme: (d.theme === 'light' || d.theme === 'dark') ? d.theme : null,
@@ -1104,7 +1271,12 @@ function importPresetFile(file) {
       bgImage: (typeof d.bgImage === 'string' && d.bgImage) ? d.bgImage : null,
       bgImageLeft: (typeof d.bgImageLeft === 'string' && d.bgImageLeft) ? d.bgImageLeft : null,
       bgImageRight: (typeof d.bgImageRight === 'string' && d.bgImageRight) ? d.bgImageRight : null,
-      tabColor: (typeof d.tabColor === 'string' && d.tabColor) ? d.tabColor : null
+      tabColor: (typeof d.tabColor === 'string' && d.tabColor) ? d.tabColor : null,
+      cardOpacity: (typeof d.cardOpacity === 'number' && d.cardOpacity >= 0.3 && d.cardOpacity <= 1.0) ? d.cardOpacity : null,
+      railLeftOpacity: (typeof d.railLeftOpacity === 'number' && d.railLeftOpacity >= 0 && d.railLeftOpacity <= 1.0) ? d.railLeftOpacity : null,
+      railRightOpacity: (typeof d.railRightOpacity === 'number' && d.railRightOpacity >= 0 && d.railRightOpacity <= 1.0) ? d.railRightOpacity : null,
+      railLeftHidden: typeof d.railLeftHidden === 'boolean' ? d.railLeftHidden : false,
+      railRightHidden: typeof d.railRightHidden === 'boolean' ? d.railRightHidden : false
     };
     chrome.storage.local.get(['blattam-presets'], (r) => {
       const presets = r['blattam-presets'] || [];
@@ -1211,6 +1383,48 @@ if (tabColorResetBtn) {
     applyTabCardColor('');
   });
 }
+
+// «Прозрачность вкладок» в настройках: слайдер → blattam-card-opacity (local),
+// live-применение; 100% — ключ удаляется (дефолт = непрозрачно).
+const cardOpacityInput = document.getElementById('cust-card-opacity');
+const cardOpacityResetBtn = document.getElementById('cust-card-opacity-reset');
+
+if (cardOpacityInput) {
+  cardOpacityInput.addEventListener('input', () => {
+    const v = parseInt(cardOpacityInput.value, 10) / 100;
+    applyCardOpacity(v);
+    if (v >= 1) chrome.storage.local.remove('blattam-card-opacity');
+    else chrome.storage.local.set({ 'blattam-card-opacity': v });
+  });
+}
+
+if (cardOpacityResetBtn) {
+  cardOpacityResetBtn.addEventListener('click', () => {
+    chrome.storage.local.remove('blattam-card-opacity');
+    applyCardOpacity(1);
+  });
+}
+
+// Прозрачность ФОНА реек в настройках: слайдеры → blattam-rail-{left,right}-opacity
+// (local), live-применение; 100% — ключ удаляется (дефолт = непрозрачный фон).
+['left', 'right'].forEach((which) => {
+  const input = document.getElementById('cust-rail-' + which + '-opacity');
+  const resetBtn = document.getElementById('cust-rail-' + which + '-opacity-reset');
+  if (input) {
+    input.addEventListener('input', () => {
+      const v = parseInt(input.value, 10) / 100;
+      applyRailOpacity(which, v);
+      if (v >= 1) chrome.storage.local.remove('blattam-rail-' + which + '-opacity');
+      else chrome.storage.local.set({ ['blattam-rail-' + which + '-opacity']: v });
+    });
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      chrome.storage.local.remove('blattam-rail-' + which + '-opacity');
+      applyRailOpacity(which, 1);
+    });
+  }
+});
 // «Цвета»/«Размер и форма»/«Шрифт» (blattam-custom-theme): live-применение
 // saveCustomTheme → storage → ветка applyCustomTheme в onChanged.
 CUST_COLORS.forEach((c) => {
@@ -1285,6 +1499,24 @@ if (sfToggle) {
   sfToggle.addEventListener('change', () => {
     searchFocusOn = sfToggle.checked;
     chrome.storage.local.set({ 'blattam-search-focus': searchFocusOn });
+  });
+}
+
+// Тумблеры «Показать левую/правую рейку» (настройки → «Внешний вид» →
+// «Размер и форма»). Класс на body сразу, запись в storage; перерисовка
+// карточек не нужна. checked = видима, hidden = !checked.
+const railLeftToggle = document.getElementById('rail-left-toggle');
+if (railLeftToggle) {
+  railLeftToggle.addEventListener('change', () => {
+    applyRailsVisibility(!railLeftToggle.checked, railRightHidden);
+    chrome.storage.local.set({ 'blattam-rail-left-hidden': railLeftHidden });
+  });
+}
+const railRightToggle = document.getElementById('rail-right-toggle');
+if (railRightToggle) {
+  railRightToggle.addEventListener('change', () => {
+    applyRailsVisibility(railLeftHidden, !railRightToggle.checked);
+    chrome.storage.local.set({ 'blattam-rail-right-hidden': railRightHidden });
   });
 }
 
@@ -4958,6 +5190,19 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     if (changes['blattam-tab-color']) {
       applyTabCardColor(changes['blattam-tab-color'].newValue || '');
     }
+    // «Прозрачность вкладок» (blattam-card-opacity): применяем/снимаем;
+    // идемпотентно (инлайн-стиль documentElement), перерисовка не нужна.
+    if (changes['blattam-card-opacity']) {
+      applyCardOpacity(changes['blattam-card-opacity'].newValue);
+    }
+    // Прозрачность ФОНА реек (blattam-rail-{left,right}-opacity): применяем/
+    // снимаем; идемпотентно (инлайн-стиль documentElement), перерисовка не нужна.
+    if (changes['blattam-rail-left-opacity']) {
+      applyRailOpacity('left', changes['blattam-rail-left-opacity'].newValue);
+    }
+    if (changes['blattam-rail-right-opacity']) {
+      applyRailOpacity('right', changes['blattam-rail-right-opacity'].newValue);
+    }
     // «Цвета»/«Размер и форма»/«Шрифт» (blattam-custom-theme): применяем/снимаем
     // кастомные токены (объект, либо null после удаления ключа).
     if (changes['blattam-custom-theme']) {
@@ -4976,7 +5221,14 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       searchFocusOn = changes['blattam-search-focus'].newValue === true;
       if (sfToggle) sfToggle.checked = searchFocusOn;
     }
-    // «Пресеты»: изменился любой из шести ключей внешнего вида — сверить активный
+    // Скрытие реек (blattam-rail-*-hidden): внешняя запись (другое окно) —
+    // перечитываем оба ключа и применяем (синхронизирует тумблеры в этом окне).
+    if (changes['blattam-rail-left-hidden'] || changes['blattam-rail-right-hidden']) {
+      chrome.storage.local.get(['blattam-rail-left-hidden', 'blattam-rail-right-hidden'], (r) => {
+        applyRailsVisibility(r['blattam-rail-left-hidden'] === true, r['blattam-rail-right-hidden'] === true);
+      });
+    }
+    // «Пресеты»: изменился любой из одиннадцати ключей внешнего вида — сверить активный
     // (значения не совпали — снять «активен»); список/активный изменились — обновить;
     // открытая модалка — перерисовать список.
     if (PRESET_KEYS.some((k) => changes[k]) || changes['blattam-presets'] || changes['blattam-active-preset']) {
