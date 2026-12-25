@@ -24,10 +24,31 @@
 
     /* ---------- каркас: три колонки, рейки на всю высоту страницы ---------- */
     .workspace { display: grid; grid-template-columns: var(--rail-left-w) minmax(0, 1fr) var(--rail-right-w); width: 100%; height: 100%; }
+    /* Явные колонки: скрытая рейка — position:fixed (вне grid-flow), центр
+       и вторая рейка не должны «съезжать» в нулевую колонку. */
+    .workspace > #rail-left { grid-column: 1; }
+    .workspace > #center-pane { grid-column: 2; }
+    .workspace > #rail-right { grid-column: 3; }
+    /* Скрытые рейки: колонка сетки схлопывается, рейка — фиксированный
+       оверлей у края (peek по хотзоне 22px). Рейка не display:none —
+       функционал (поиск, действия, зеркало вкладок) работает как обычно. */
+    .rail-hotzone { position: fixed; top: 0; bottom: 0; width: 22px; z-index: 70; display: none; }
+    body.rails-left-hidden #rail-left-hotzone { display: block; left: 0; }
+    body.rails-right-hidden #rail-right-hotzone { display: block; right: 0; }
+    .rail-hotzone-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 14px; height: 44px; padding: 0; border: 0; border-radius: 0 6px 6px 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-pop); color: var(--text-faint); font: 500 13px/1 var(--font-ui); opacity: .55; cursor: pointer; }
+    #rail-right-hotzone .rail-hotzone-btn { border-radius: 6px 0 0 6px; }
+    .rail-hotzone:hover .rail-hotzone-btn, .rail-hotzone-btn:focus-visible { opacity: 1; color: var(--text); }
+    body.rails-left-hidden .workspace { grid-template-columns: 0 minmax(0, 1fr) var(--rail-right-w); }
+    body.rails-right-hidden .workspace { grid-template-columns: var(--rail-left-w) minmax(0, 1fr) 0; }
+    body.rails-left-hidden.rails-right-hidden .workspace { grid-template-columns: 0 minmax(0, 1fr) 0; }
+    body.rails-left-hidden #rail-left { position: fixed; left: 0; top: 0; bottom: 0; width: var(--rail-left-w); z-index: 80; transform: translateX(-102%); visibility: hidden; transition: transform .18s ease, visibility 0s linear .18s; box-shadow: var(--shadow-lg); }
+    body.rails-left-hidden #rail-left.peek { transform: translateX(0); visibility: visible; transition: transform .18s ease, visibility 0s; }
+    body.rails-right-hidden #rail-right { position: fixed; right: 0; top: 0; bottom: 0; width: var(--rail-right-w); z-index: 80; transform: translateX(102%); visibility: hidden; transition: transform .18s ease, visibility 0s linear .18s; box-shadow: var(--shadow-lg); }
+    body.rails-right-hidden #rail-right.peek { transform: translateX(0); visibility: visible; transition: transform .18s ease, visibility 0s; }
 
     /* ---------- левая рейка: меню/настройки (hover-reveal) + аккаунт внизу ---------- */
     .rail-left {
-      position: relative; min-height: 0; background: var(--rail-bg);
+      position: relative; min-height: 0; background-color: color-mix(in srgb, var(--rail-bg) calc(var(--rail-left-opacity, 1) * 100%), transparent);
       display: flex; flex-direction: column; padding: 22px 14px 18px;
     }
     .rail-controls { display: flex; flex-direction: column; gap: 2px; }
@@ -274,6 +295,7 @@
     }
     .tab-card {
       position: relative; border-radius: var(--card-radius); background: var(--tab-card-bg);
+      opacity: var(--card-opacity, 1);
       box-shadow: 0 0 0 1px var(--line);
       transition: box-shadow .12s, transform .12s;
       cursor: pointer; display: flex; flex-direction: column; overflow: hidden;
@@ -372,7 +394,7 @@
        Заглушка .bt-ghost-slot — тёплая (как ghost-slot карточек: --ghost-bg /
        --ghost-ring, пунктир) */
     .rail-right {
-      position: relative; min-height: 0; background: var(--rail-bg);
+      position: relative; min-height: 0; background-color: color-mix(in srgb, var(--rail-bg) calc(var(--rail-right-opacity, 1) * 100%), transparent);
       display: flex; flex-direction: column;
       padding: 26px 12px 16px;
     }
@@ -606,14 +628,15 @@
     #settings-modal .preset-save-row .btn { flex: 0 0 auto; white-space: nowrap; }
     #settings-modal #preset-name-input { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); }
     #settings-modal #preset-name-input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
-    #settings-modal .preset-list { display: flex; flex-direction: column; gap: 4px; }
+    #settings-modal .preset-list { display: flex; flex-direction: column; gap: 3px; }
     /* Экспорт/импорт пресетов (только токены) */
     #settings-modal .preset-file-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; }
     #settings-modal #preset-status { min-height: 15px; font: 400 11.5px/1.3 var(--font-ui); color: var(--text-muted); }
-    #settings-modal .preset-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+    #settings-modal .preset-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
     #settings-modal .preset-row.active { box-shadow: inset 0 0 0 1px var(--ink); }
+    #settings-modal .preset-icon-btn { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; }
     #settings-modal .preset-name { flex: 1 1 auto; min-width: 0; font: 500 12.5px/1.3 var(--font-ui); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #settings-modal .preset-badge { flex: 0 0 auto; font: 400 10.5px/1 var(--font-mono); background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 5px; padding: 2px 7px; }
+    #settings-modal .preset-badge { flex: 0 0 auto; font: 400 10px/1 var(--font-mono); background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 5px; padding: 1px 5px; }
     #settings-modal .preset-empty { font: 400 12.5px/1.4 var(--font-ui); color: var(--text-faint); padding: 4px 0; }
     #settings-modal #bg-preview, #settings-modal #bg-left-preview, #settings-modal #bg-right-preview {
       display: block; width: 100%; height: 64px; object-fit: cover;
@@ -636,6 +659,8 @@
     @media (max-width: 760px) {
       .workspace { grid-template-columns: 60px minmax(0, 1fr); }
       .rail-right { display: none; }
+      body.rails-right-hidden #rail-right, body.rails-right-hidden #rail-right-hotzone { display: none; }
+      body.rails-left-hidden #rail-left { width: 60px; }
       .rail-left { padding: 14px 8px; }
       .rail-left .searchbox { display: none; }
       .rail-left .rail-brand { display: none; }
@@ -665,6 +690,8 @@
   </style>
 </head>
 <body>
+  <div class="rail-hotzone rail-hotzone-left" id="rail-left-hotzone"><button class="rail-hotzone-btn" id="rail-left-hotzone-btn" type="button" data-i18n-title="rail_left_show_title" data-i18n-aria="rail_left_show_title" title="Показать левую рейку" aria-label="Показать левую рейку">›</button></div>
+  <div class="rail-hotzone rail-hotzone-right" id="rail-right-hotzone"><button class="rail-hotzone-btn" id="rail-right-hotzone-btn" type="button" data-i18n-title="rail_right_show_title" data-i18n-aria="rail_right_show_title" title="Показать правую рейку" aria-label="Показать правую рейку">‹</button></div>
   <div class="workspace">
     <!-- ЛЕВАЯ РЕЙКА — меню/настройки (экспорт/импорт, настройки) + аккаунт внизу -->
     <aside class="rail-left" id="rail-left" aria-label="Меню и настройки" data-i18n-aria="rail_menu_aria">
@@ -1007,6 +1034,26 @@
           <span class="cust-val" id="cust-geo-railright-val"></span>
           <button class="btn btn-ghost cust-reset" data-cust-reset="railright" style="display:none;" data-i18n="cust_reset">Сбросить</button>
         </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_rail_left_opacity">Прозрачность фона левой рейки</span>
+          <input type="range" id="cust-rail-left-opacity" min="0" max="100" step="5" value="100">
+          <span class="cust-val" id="cust-rail-left-opacity-val">100%</span>
+          <button class="btn btn-ghost cust-reset" id="cust-rail-left-opacity-reset" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_rail_right_opacity">Прозрачность фона правой рейки</span>
+          <input type="range" id="cust-rail-right-opacity" min="0" max="100" step="5" value="100">
+          <span class="cust-val" id="cust-rail-right-opacity-val">100%</span>
+          <button class="btn btn-ghost cust-reset" id="cust-rail-right-opacity-reset" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_cardopacity">Прозрачность вкладок</span>
+          <input type="range" id="cust-card-opacity" min="30" max="100" step="5" value="100">
+          <span class="cust-val" id="cust-card-opacity-val">100%</span>
+          <button class="btn btn-ghost cust-reset" id="cust-card-opacity-reset" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="qs-row"><input type="checkbox" id="rail-left-toggle" checked><span class="qs-lbl"><span class="qs-t" data-i18n="rail_left_show">Показать левую рейку</span><span class="qs-s" data-i18n="rail_left_show_sub">Скрытая рейка появляется при наведении на левый край — поиск, экспорт, настройки и аккаунт остаются доступны</span></span></label>
+        <label class="qs-row"><input type="checkbox" id="rail-right-toggle" checked><span class="qs-lbl"><span class="qs-t" data-i18n="rail_right_show">Показать правую рейку</span><span class="qs-s" data-i18n="rail_right_show_sub">Скрытая рейка появляется при наведении на правый край — открытые вкладки браузера остаются доступны</span></span></label>
         <div class="cust-section-actions">
           <button class="btn btn-ghost" id="cust-geo-reset-all" style="display:none;" data-i18n="cust_reset_all">Сбросить всё</button>
         </div>
