@@ -385,6 +385,13 @@
       font-family: var(--font-ui); padding: 1px 4px; border: 0; border-radius: 4px;
       box-shadow: 0 0 0 1.5px var(--ink); outline: none; background: var(--surface-soft);
     }
+    /* Скриншот внешнего вида: имена вкладок/групп скрыты на время кадра.
+       visibility:hidden сохраняет геометрию (карточки и шапки не сдвигаются). */
+    body.shot-mask .tab-name, body.shot-mask .gname,
+    body.shot-mask .tab-name-input, body.shot-mask .gname-input,
+    body.shot-mask .tab-favicon, body.shot-mask .tab-favicon-fallback,
+    body.shot-mask .chip-name, body.shot-mask #meta-label,
+    body.shot-mask .bt-icon, body.shot-mask .bt-icon-fallback, body.shot-mask .bt-title { visibility: hidden; }
 
 
     /* ---------- правая рейка: живое зеркало открытых вкладок браузера ---------- */
@@ -544,31 +551,31 @@
     /* Модалка настроек (FAQ) — шире общей .modal; крестик сверху справа;
        блок «Частые вопросы»: заголовок + строка вопроса + приглушённый ответ.
        Только токены (var(--…)) — работает и в светлой, и в тёмной теме */
-    #settings-modal .modal { min-width: 560px; max-width: 980px; width: min(980px, calc(100vw - 24px)); min-height: 480px; max-height: 720px; height: min(720px, calc(100vh - 24px)); padding: 22px 20px; position: relative; display: flex; flex-direction: column; }
-    #settings-modal .modal h3 { font-size: 15px; margin-bottom: 16px; }
+    #settings-modal .modal { min-width: 560px; max-width: 980px; width: min(980px, calc(100vw - 24px)); min-height: 480px; max-height: 720px; height: min(720px, calc(100vh - 24px)); padding: 26px 28px; position: relative; display: flex; flex-direction: column; }
+    #settings-modal .modal h3 { font-size: 16px; font-weight: 600; margin-bottom: 20px; }
     /* Двухпанное окно: слева навигация разделов (.settings-nav — кнопки
-    .settings-nav-item: активная — --hover + --ink, неактивная — --text-soft),
+    .settings-nav-item: активная — --card-bg + кольцо --line + 600, неактивная — --text-soft),
     справа — контент (.settings-main, скроллится внутри модалки). Только токены */
-    #settings-modal .settings-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px 18px; }
-    #settings-modal .settings-nav { display: flex; flex-direction: column; gap: 4px; }
-    #settings-modal .settings-nav-item { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: 500 13px/1 var(--font-ui); color: var(--text-soft); cursor: pointer; transition: background .12s, color .12s; }
+    #settings-modal .settings-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px 28px; }
+    #settings-modal .settings-nav { display: flex; flex-direction: column; gap: 6px; }
+    #settings-modal .settings-nav-item { height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; text-align: left; font: 500 13.5px/1 var(--font-ui); color: var(--text-soft); cursor: pointer; transition: background .12s, color .12s; }
     #settings-modal .settings-nav-item:hover { background: var(--hover); }
-    #settings-modal .settings-nav-item.active { background: var(--hover); color: var(--ink); }
-    #settings-modal .hk-hint { margin: 0 0 10px; font: 12px/1.5 var(--font-ui); color: var(--text-soft); }
-    #settings-modal .hk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
-    #settings-modal .hk-lbl { font: 13px/1 var(--font-ui); color: var(--text); }
-    #settings-modal .hk-box { display: flex; align-items: center; gap: 6px; min-width: 170px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+    #settings-modal .settings-nav-item.active { background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 600; }
+    #settings-modal .hk-hint { margin: 0 0 14px; font: 12px/1.5 var(--font-ui); color: var(--text-soft); }
+    #settings-modal .hk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; }
+    #settings-modal .hk-lbl { font: 400 13px/1.3 var(--font-ui); color: var(--text); }
+    #settings-modal .hk-box { display: flex; align-items: center; gap: 6px; min-width: 180px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
     #settings-modal .hk-box:hover { background: var(--hover); }
     #settings-modal .hk-box.hk-armed { border-color: var(--ink); background: var(--hover); }
-    #settings-modal .hk-val { font: 12px/1 var(--font-ui); color: var(--ink); }
+    #settings-modal .hk-val { font: 400 12px/1 var(--font-mono); color: var(--ink); }
     #settings-modal .hk-val.hk-empty { color: var(--text-soft); }
     #settings-modal .hk-clear { border: 0; background: transparent; color: var(--text-soft); font: 14px/1 var(--font-ui); cursor: pointer; padding: 0 2px; }
     #settings-modal .hk-clear:hover { color: var(--ink); }
-    #settings-modal .settings-main { min-height: 0; overflow-y: auto; }
+    #settings-modal .settings-main { min-height: 0; overflow-y: auto; padding: 2px 4px 2px 2px; }
     #settings-modal .modal-close {
-      position: absolute; top: 14px; right: 14px; width: 26px; height: 26px;
+      position: absolute; top: 16px; right: 16px; width: 30px; height: 30px;
       display: flex; align-items: center; justify-content: center;
-      border: 0; border-radius: 6px; background: var(--bg); color: var(--text-muted);
+      border: 0; border-radius: 8px; background: var(--bg); color: var(--text-muted);
       box-shadow: 0 0 0 1px var(--line); font-size: 13px; line-height: 1;
       cursor: pointer; transition: background .1s, color .1s;
     }
@@ -602,59 +609,72 @@
     #trash-modal .trash-row-fav-fallback { width: 16px; height: 16px; border-radius: 4px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-faint); font: 500 9px/16px var(--font-mono); text-align: center; }
     #trash-modal .trash-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
     #settings-modal .settings-section-title {
-      font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase;
-      color: var(--text-muted); margin: 0 0 12px;
+      font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: var(--text-soft); margin: 0 0 14px;
     }
     /* Вертикальный ритм панели: тонкий разделитель + отступы между секциями
-       (до этого секции стояли вплотную — их отделял только 12px margin заголовка) */
+       (разделитель + 24px между секциями) */
     #settings-modal .settings-section + .settings-section {
-      border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px;
+      border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px;
     }
-    #settings-modal .bg-row { display: flex; gap: 8px; }
+    #settings-modal .bg-row { display: flex; gap: 10px; }
+    #settings-modal .bg-row .btn { height: 32px; }
     /* i18n: переключатель языка в настройках */
-    #settings-modal .lang-row { display: flex; gap: 8px; }
+    #settings-modal .lang-row { display: inline-flex; gap: 0; padding: 3px; border-radius: 9px; background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--line); }
+    #settings-modal .lang-row .btn { height: 26px; border-radius: 6px; }
     #settings-modal .lang-row .btn.active { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+    #settings-modal .theme-row { display: flex; align-items: center; gap: 10px; }
+    #settings-modal .theme-row .lang-row { flex: 0 0 auto; }
+    #settings-modal .theme-row #appearance-shot-btn { flex: 0 0 auto; margin-left: auto; height: 32px; }
     /* Кастомизация: строки «Цвета»/«Размер и форма»/«Шрифт» (только токены) */
-    #settings-modal .cust-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-    #settings-modal .cust-lbl { flex: 1 1 auto; min-width: 0; font: 400 12.5px/1.4 var(--font-ui); color: var(--text-soft); }
-    #settings-modal .cust-row input[type="color"] { flex: 0 0 auto; width: 36px; height: 28px; padding: 2px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line2); background: var(--bg); cursor: pointer; }
-    #settings-modal .cust-row input[type="range"] { flex: 1 1 auto; accent-color: var(--ink); }
-    #settings-modal .cust-row select { flex: 0 0 auto; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); cursor: pointer; }
-    #settings-modal .cust-val { flex: 0 0 auto; min-width: 44px; text-align: right; font: 400 11.5px/1 var(--font-mono); color: var(--text-muted); }
+    #settings-modal .cust-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin: 0 -10px; border-radius: 8px; min-height: 36px; transition: background .1s; }
+    #settings-modal .cust-row:hover { background: var(--surface-soft); }
+    #settings-modal .cust-lbl { flex: 0 1 300px; min-width: 0; font: 400 12.5px/1.4 var(--font-ui); color: var(--text-soft); }
+    #settings-modal .cust-row input[type="color"] { flex: 0 0 auto; width: 36px; height: 28px; padding: 2px; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--line2); background: var(--bg); cursor: pointer; }
+    #settings-modal .cust-row input[type="range"] { flex: 1 1 auto; min-width: 120px; accent-color: var(--ink); }
+    #settings-modal .cust-row select { flex: 0 0 180px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); cursor: pointer; }
+    #settings-modal .cust-val { flex: 0 0 auto; min-width: 48px; text-align: right; font: 400 11.5px/1 var(--font-mono); color: var(--text-muted); }
     #settings-modal .cust-reset { flex: 0 0 auto; }
-    #settings-modal .cust-section-actions { margin-top: 6px; }
+    #settings-modal .cust-section-actions { margin-top: 10px; }
     /* Пресеты — профили внешнего вида: строка сохранения + список (как .trash-row) */
-    #settings-modal .preset-save-row { display: flex; gap: 8px; margin-bottom: 8px; }
-    #settings-modal .preset-save-row .btn { flex: 0 0 auto; white-space: nowrap; }
-    #settings-modal #preset-name-input { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); }
+    #settings-modal .preset-save-row { display: flex; gap: 10px; margin-bottom: 12px; }
+    #settings-modal .preset-save-row .btn { flex: 0 0 auto; white-space: nowrap; height: 32px; }
+    #settings-modal #preset-name-input { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); color: var(--text); font: 400 12.5px/1 var(--font-ui); }
     #settings-modal #preset-name-input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
-    #settings-modal .preset-list { display: flex; flex-direction: column; gap: 3px; }
+    #settings-modal .preset-list { display: flex; flex-direction: column; gap: 6px; }
     /* Экспорт/импорт пресетов (только токены) */
-    #settings-modal .preset-file-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; }
+    #settings-modal .preset-file-row { display: flex; align-items: center; gap: 10px; margin: 12px 0 6px; }
     #settings-modal #preset-status { min-height: 15px; font: 400 11.5px/1.3 var(--font-ui); color: var(--text-muted); }
-    #settings-modal .preset-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
-    #settings-modal .preset-row.active { box-shadow: inset 0 0 0 1px var(--ink); }
-    #settings-modal .preset-icon-btn { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; }
+    #settings-modal .preset-row { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--line); }
+    #settings-modal .preset-row:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line2); }
+    #settings-modal .preset-row.active { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink); }
+    #settings-modal .preset-icon-btn { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; }
+    #settings-modal .preset-icon-btn:hover { background: var(--hover); }
     #settings-modal .preset-name { flex: 1 1 auto; min-width: 0; font: 500 12.5px/1.3 var(--font-ui); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #settings-modal .preset-badge { flex: 0 0 auto; font: 400 10px/1 var(--font-mono); background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 5px; padding: 1px 5px; }
+    #settings-modal .preset-badge { flex: 0 0 auto; font: 400 10px/1 var(--font-mono); background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 6px; padding: 2px 6px; }
+    #settings-modal .preset-rename-input { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; box-shadow: 0 0 0 1.5px var(--ink); background: var(--surface-soft); color: var(--text); font: 500 12.5px/1 var(--font-ui); outline: none; }
     #settings-modal .preset-empty { font: 400 12.5px/1.4 var(--font-ui); color: var(--text-faint); padding: 4px 0; }
     #settings-modal #bg-preview, #settings-modal #bg-left-preview, #settings-modal #bg-right-preview {
       display: block; width: 100%; height: 64px; object-fit: cover;
       border-radius: var(--card-radius); box-shadow: 0 0 0 1px var(--line);
-      margin-top: 10px;
+      margin-top: 12px;
     }
-    #settings-modal .faq-item { margin-bottom: 16px; }
+    #settings-modal .faq-item { padding: 12px 14px; margin-bottom: 10px; border-radius: 8px; background: var(--card-bg); }
     #settings-modal .faq-item:last-child { margin-bottom: 0; }
-    #settings-modal .faq-q { font-size: 13px; font-weight: 600; color: var(--text); margin: 0 0 4px; }
+    #settings-modal .faq-q { font-size: 13.5px; font-weight: 600; color: var(--text); margin: 0 0 4px; }
     #settings-modal .faq-a { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin: 0; }
     /* «О программе»: версия + автообновление + «Проверить обновления» + статус (только токены) */
-    #settings-modal .about-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    #settings-modal .about-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
     #settings-modal .about-label { font: 500 13px/1 var(--font-ui); color: var(--text-soft); }
     #settings-modal .about-value { font: 500 13px/1 var(--font-mono); color: var(--text); }
-    #settings-modal .about-text { font: 400 12.5px/1.55 var(--font-ui); color: var(--text-muted); margin: 0 0 14px; }
+    #settings-modal .about-text { font: 400 12.5px/1.6 var(--font-ui); color: var(--text-muted); margin: 0 0 14px; }
     #settings-modal .about-status { font: 400 12px/1.4 var(--font-ui); color: var(--text-muted); }
     #settings-modal .about-status.ok { color: var(--success); }
     #settings-modal .about-status.available { background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 5px; padding: 2px 7px; }
+    #settings-modal .qs-row { align-items: center; padding: 9px 10px; margin: 0 -10px; border-radius: 8px; }
+    #settings-modal .qs-row:hover { background: var(--surface-soft); }
+    #settings-modal .qs-row input { width: 16px; height: 16px; margin-top: 0; flex: 0 0 auto; cursor: pointer; accent-color: var(--ink); }
+    #settings-modal .qs-s { font-size: 12px; line-height: 1.45; }
 
     @media (max-width: 760px) {
       .workspace { grid-template-columns: 60px minmax(0, 1fr); }
@@ -886,9 +906,13 @@
       <!-- Тема — светлая/тёмная (blattam-theme, local); переключатель переехал из левой рейки -->
       <section class="settings-section" id="theme-section">
         <h4 class="settings-section-title" data-i18n="theme_label">Тема</h4>
-        <div class="lang-row">
-          <button class="btn btn-ghost" id="theme-btn-light" data-i18n="theme_light">Светлая</button>
-          <button class="btn btn-ghost" id="theme-btn-dark" data-i18n="theme_dark">Тёмная</button>
+        <div class="theme-row">
+          <div class="lang-row">
+            <button class="btn btn-ghost" id="theme-btn-light" data-i18n="theme_light">Светлая</button>
+            <button class="btn btn-ghost" id="theme-btn-dark" data-i18n="theme_dark">Тёмная</button>
+          </div>
+          <span style="flex: 1 1 auto"></span>
+          <button class="btn btn-ghost" id="appearance-shot-btn" data-i18n="appearance_shot">Скриншот</button>
         </div>
       </section>
       <!-- Цвета — кастомные цвета основных элементов (blattam-custom-theme, hex, local) -->

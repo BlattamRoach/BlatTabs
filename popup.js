@@ -54,7 +54,9 @@ saveBtn.onclick = () => {
     if (!tab) return;
     try {
       const url = new URL(tab.url || '');
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+      const isBlatDoro = url.protocol === 'chrome-extension:' &&
+        url.host === 'gpmoclkbpbambeddnlfbbllmdfejajdc' && url.pathname === '/app.html';
+      if (url.protocol !== 'http:' && url.protocol !== 'https:' && !isBlatDoro) return;
     } catch {
       return;
     }

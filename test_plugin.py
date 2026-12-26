@@ -217,8 +217,15 @@ var chrome = {
   },
   runtime: {
     messagesSent: [],
+    externalMessages: [],
     onMessage: { _listeners: [] },
     sendMessage: function(msg, callback) {
+      // Внешняя форма: sendMessage(extensionId, msg, callback) — BlatDoro open-app
+      if (typeof msg === 'string') {
+        this.externalMessages.push({ extensionId: msg, message: callback });
+        if (typeof arguments[2] === 'function') arguments[2]({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
       this.messagesSent.push(msg);
       window.lastMessage = msg;
       var response = undefined;
@@ -794,7 +801,7 @@ class TestManifest:
 
     def test_host_permissions_exact_set(self):
         m = json.load(open(f"{EXT_PATH}/manifest.json"))
-        assert set(m["host_permissions"]) == {"https://github.com/*", "https://api.github.com/*"}
+        assert set(m["host_permissions"]) == {"<all_urls>", "https://github.com/*", "https://api.github.com/*"}
 
     def test_no_sendresponse_in_background(self):
         # Promise-only onMessage: sendResponse нигде в background.js нет
@@ -25340,11 +25347,11 @@ class TestPresetProfiles:
         btns = json.loads(self.page.evaluate(
             "JSON.stringify([...document.querySelectorAll('#preset-list .preset-row button')]"
             ".map(b => b.textContent.trim()))"))
-        assert btns == ["✓", "↻", "✕"]
+        assert btns == ["✎", "✓", "↻", "✕"]
         labels = json.loads(self.page.evaluate(
             "JSON.stringify([...document.querySelectorAll('#preset-list .preset-row button')]"
             ".map(b => b.getAttribute('aria-label')))"))
-        assert labels == ["Apply", "Update preset", "Delete"]
+        assert labels == ["Rename preset", "Apply", "Update preset", "Delete"]
         assert self.page.evaluate(
             "document.querySelector('#preset-list .preset-badge').textContent") == "active"
 
@@ -25432,10 +25439,10 @@ class TestPresetProfiles:
             " labels: btns.map(b => b.getAttribute('aria-label')),"
             " icons: row.querySelectorAll('.preset-icon-btn').length,"
             " height: row.getBoundingClientRect().height }; })())"))
-        assert info["texts"] == ["✓", "↻", "✕"]
-        assert info["labels"] == ["Применить", "Обновить пресет", "Удалить"]
-        assert info["icons"] == 3
-        assert info["height"] < 40
+        assert info["texts"] == ["✎", "✓", "↻", "✕"]
+        assert info["labels"] == ["Переименовать пресет", "Применить", "Обновить пресет", "Удалить"]
+        assert info["icons"] == 4
+        assert info["height"] < 48  # restyle: padding 8px + 28px icon
 
     def test_save_captures_opacity_and_hidden(self):
         load_view(self.page, card_opacity=0.6, rail_left_opacity=0.5,
@@ -25492,6 +25499,148 @@ class TestPresetProfiles:
         self.page.wait_for_timeout(50)
         assert self.page.evaluate("'blattam-active-preset' in chrome.storage.local._data") is False
         assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 0
+class TestPresetRename:
+    """✎ — инлайн-ренейм пресета: input на месте .preset-name; Enter/blur —
+    сохранить, Escape/пустое/дубль case-insensitive другого пресета — отмена.
+    Пишется только name в blattam-presets (id/data/createdAt/порядок/
+    активный — без изменений)."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        self._orig_viewport = page.viewport_size
+        page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+        page.set_viewport_size(self._orig_viewport)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    def _open(self):
+        self.page.locator("#settings-btn").click()
+
+    def _data(self):
+        return {"theme": "light", "customTheme": None, "bgImage": None,
+                "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
+                "cardOpacity": None, "railLeftOpacity": None,
+                "railRightOpacity": None, "railLeftHidden": False,
+                "railRightHidden": False}
+
+    def _seed(self, active_preset=None, theme=None):
+        p1 = {"id": "p1", "name": "Старое", "createdAt": 1, "data": self._data()}
+        p2 = {"id": "p2", "name": "Второй", "createdAt": 2, "data": self._data()}
+        load_view(self.page, theme=theme, presets=[p1, p2], active_preset=active_preset)
+        self._open()
+        return p1, p2
+
+    def _presets(self):
+        return self.page.evaluate("chrome.storage.local._data['blattam-presets']")
+
+    def _names(self):
+        return json.loads(self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#preset-list .preset-name')]"
+            ".map(e => e.textContent))"))
+
+    def _start_rename_first(self):
+        self.page.locator("#preset-list .preset-rename").first.click()
+        inp = self.page.locator("#preset-list .preset-rename-input")
+        assert inp.count() == 1
+        assert inp.input_value() == "Старое"
+        return inp
+
+    def test_rename_via_rename_button_enter(self):
+        self._seed()
+        inp = self._start_rename_first()
+        inp.fill("Новое имя")
+        self.page.keyboard.press("Enter")
+        presets = self._presets()
+        assert presets[0]["id"] == "p1"
+        assert presets[0]["name"] == "Новое имя"
+        assert presets[0]["createdAt"] == 1
+        assert presets[0]["data"] == self._data()
+        assert presets[1] == {"id": "p2", "name": "Второй", "createdAt": 2, "data": self._data()}
+        assert self._names() == ["Новое имя", "Второй"]
+        assert self.page.locator("#preset-list .preset-rename-input").count() == 0
+
+    def test_rename_via_blur(self):
+        self._seed()
+        inp = self._start_rename_first()
+        inp.fill("По блюру")
+        self.page.evaluate("document.querySelector('#preset-list .preset-rename-input').blur()")
+        presets = self._presets()
+        assert presets[0]["name"] == "По блюру"
+        assert presets[0]["data"] == self._data()
+        assert presets[0]["createdAt"] == 1
+        assert self._names() == ["По блюру", "Второй"]
+        assert self.page.locator("#preset-list .preset-rename-input").count() == 0
+
+    def test_rename_escape_cancels(self):
+        self._seed()
+        inp = self._start_rename_first()
+        inp.fill("Отменено")
+        self.page.evaluate(
+            "document.querySelector('#preset-list .preset-rename-input')"
+            ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        presets = self._presets()
+        assert presets[0]["name"] == "Старое"
+        assert self._names() == ["Старое", "Второй"]
+        assert self.page.locator("#preset-list .preset-rename-input").count() == 0
+
+    def test_rename_empty_keeps_old(self):
+        self._seed()
+        inp = self._start_rename_first()
+        inp.fill("   ")
+        self.page.keyboard.press("Enter")
+        presets = self._presets()
+        assert presets[0]["name"] == "Старое"
+        assert self._names() == ["Старое", "Второй"]
+        assert self.page.locator("#preset-list .preset-rename-input").count() == 0
+
+    def test_rename_duplicate_keeps_old(self):
+        self._seed()
+        inp = self._start_rename_first()
+        inp.fill("второй")
+        self.page.keyboard.press("Enter")
+        presets = self._presets()
+        assert presets[0]["name"] == "Старое"
+        assert presets[1]["name"] == "Второй"
+        assert self._names() == ["Старое", "Второй"]
+        assert self.page.locator("#preset-list .preset-rename-input").count() == 0
+
+    def test_rename_keeps_active_and_order(self):
+        self._seed(active_preset="p2", theme="light")  # collect == _data(): syncActivePreset keeps active
+        inp = self._start_rename_first()
+        inp.fill("Переименованный")
+        self.page.keyboard.press("Enter")
+        presets = self._presets()
+        assert [x["id"] for x in presets] == ["p1", "p2"]
+        assert presets[0]["name"] == "Переименованный"
+        assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p2"
+        assert self._names() == ["Переименованный", "Второй"]
+
+    def test_rename_i18n_ru_en(self):
+        self._seed()
+        info = json.loads(self.page.evaluate(
+            "JSON.stringify({title: document.querySelector('#preset-list .preset-rename').title,"
+            " aria: document.querySelector('#preset-list .preset-rename').getAttribute('aria-label'),"
+            " dict: I18N.ru.preset_rename})"))
+        assert info["title"] == info["dict"] == "Переименовать пресет"
+        assert info["aria"] == info["dict"]
+        p1 = {"id": "p1", "name": "Старое", "createdAt": 1, "data": self._data()}
+        load_view(self.page, lang="en", presets=[p1])
+        self._open()
+        info = json.loads(self.page.evaluate(
+            "JSON.stringify({title: document.querySelector('#preset-list .preset-rename').title,"
+            " aria: document.querySelector('#preset-list .preset-rename').getAttribute('aria-label'),"
+            " dict: I18N.en.preset_rename})"))
+        assert info["title"] == info["dict"] == "Rename preset"
+        assert info["aria"] == info["dict"]
+
+
 # ==========================================
 #  VIEW.JS: ГОРЯЧИЕ КЛАВИШИ — настройка хоткеев в настройках
 # ==========================================
@@ -25838,6 +25987,49 @@ class TestSafeOpenUrl:
         send_msg(self.page, "open-one", url="https://example.com")
         created = self._created()
         assert len(created) == 1 and created[0]["url"] == "https://example.com", created
+
+
+class TestBlatDoroSavedTab:
+    """Сохранённая вкладка chrome-extension://<BlatDoro>/app.html: клик шлёт
+    внешнее open-app в BlatDoro (он открывает полную страницу вкладкой), а не tabs.create напрямую.
+    Другие chrome-extension:// URL по-прежнему заблокированы."""
+
+    BLATDORO_URL = "chrome-extension://gpmoclkbpbambeddnlfbbllmdfejajdc/app.html"
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        page.goto("about:blank")
+        page.evaluate(MOCK_CHROME)
+        page.evaluate(load_file("background.js") + "; 'loaded'")
+
+    def _external(self):
+        return json.loads(self.page.evaluate("JSON.stringify(chrome.runtime.externalMessages)"))
+
+    def _created(self):
+        return json.loads(self.page.evaluate("JSON.stringify(chrome.tabs.createdTabs)"))
+
+    def test_open_one_sends_external_open_app(self):
+        send_msg(self.page, "open-one", url=self.BLATDORO_URL)
+        ext = self._external()
+        assert len(ext) == 1 and ext[0]["extensionId"] == "gpmoclkbpbambeddnlfbbllmdfejajdc"
+        assert ext[0]["message"] == {"action": "open-app"}
+        assert self._created() == []
+
+    def test_other_extension_url_blocked(self):
+        send_msg(self.page, "open-one", url="chrome-extension://aaaaaaaaaaaaaaaa/popup.html")
+        assert self._external() == [] and self._created() == []
+
+    def test_open_many_sends_single_open_app_and_opens_https(self):
+        send_msg(self.page, "open-many", urls=[self.BLATDORO_URL, "https://ok.example", self.BLATDORO_URL])
+        assert len(self._external()) == 1
+        created = self._created()
+        assert len(created) == 1 and created[0]["url"] == "https://ok.example", created
+
+    def test_is_blatdoro_url_requires_app_html(self):
+        assert self.page.evaluate("isBlatDoroUrl('chrome-extension://gpmoclkbpbambeddnlfbbllmdfejajdc/app.html')") is True
+        assert self.page.evaluate("isBlatDoroUrl('chrome-extension://gpmoclkbpbambeddnlfbbllmdfejajdc/popup.html')") is False
+        assert self.page.evaluate("isBlatDoroUrl('https://gpmoclkbpbambeddnlfbbllmdfejajdc/app.html')") is False
 
 
 # ==========================================
@@ -27038,6 +27230,201 @@ class TestImportReplace:
         assert d["parity"] is True, d
 
 
+class TestUnifiedBackup:
+    """Единый бэкап (Wave B): экспорт (#export-btn) содержит type/backupVersion
+    + trash + presets; импорт-merge (#import-input) сливает корзину (дедуп по
+    trashKey) и пресеты (дедуп по id, preset-only без confirm); импорт с
+    заменой (#import-replace-input) заменяет корзину/пресеты (пустой массив
+    очищает), preset-only заменяет только пресеты."""
+
+    VALID_DATA = {"theme": None, "customTheme": {"--bg": "#102030"},
+                  "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
+                  "tabColor": None, "cardOpacity": None, "railLeftOpacity": None,
+                  "railRightOpacity": None, "railLeftHidden": False,
+                  "railRightHidden": False}
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    def _export(self):
+        self.page.evaluate("""(() => {
+          URL.createObjectURL = function(b) { return 'blob:mock'; };
+          URL.revokeObjectURL = function() {};
+          window.__exportBlob = null;
+          var orig = Blob;
+          Blob = function(parts, opts) { window.__exportBlob = parts[0]; return new orig(parts, opts); };
+          document.getElementById('export-btn').click();
+        })()""")
+        self.page.wait_for_function("window.__exportBlob != null", timeout=2000)
+        return json.loads(self.page.evaluate("window.__exportBlob"))
+
+    def _import(self, data):
+        payload = json.dumps(data, ensure_ascii=False)
+        self.page.evaluate("""(payload) => {
+          var input = document.getElementById('import-input');
+          var dt = new DataTransfer();
+          dt.items.add(new File([payload], 'blatt-tabs-backup.json', {type: 'application/json'}));
+          input.files = dt.files;
+          input.dispatchEvent(new Event('change'));
+        }""", payload)
+        self.page.wait_for_timeout(250)
+
+    def _import_replace(self, data):
+        payload = json.dumps(data, ensure_ascii=False)
+        self.page.evaluate("""(payload) => {
+          var input = document.getElementById('import-replace-input');
+          var dt = new DataTransfer();
+          dt.items.add(new File([payload], 'blatt-tabs-backup.json', {type: 'application/json'}));
+          input.files = dt.files;
+          input.dispatchEvent(new Event('change'));
+        }""", payload)
+        self.page.wait_for_timeout(250)
+
+    def _wait_presets(self, n):
+        self.page.wait_for_function(
+            "(chrome.storage.local._data['blattam-presets'] || []).length === %d" % n,
+            timeout=5000)
+
+    def test_export_includes_trash_and_presets(self):
+        load_view(self.page,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  groups=[{"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False}],
+                  tabs=[{"id": "t1", "name": "A", "url": "https://a.com", "spaceId": "sp1"}],
+                  trash=[{"id": "t-trash", "name": "Gone", "url": "https://gone.com",
+                          "spaceId": "sp1", "deletedAt": 123456789}],
+                  presets=[{"id": "p1", "name": "Мой вид", "createdAt": 42, "data": self.VALID_DATA}],
+                  active_preset=None)
+        data = self._export()
+        assert data["blatt-tabs"] is True
+        assert data["type"] == "backup"
+        assert data["backupVersion"] == 1
+        assert len(data["tabs"]) == 1 and len(data["spaces"]) == 1 and len(data["groups"]) == 1
+        assert len(data["trash"]) == 1
+        assert data["trash"][0]["url"] == "https://gone.com"
+        assert data["trash"][0]["deletedAt"] == 123456789
+        assert len(data["presets"]) == 1
+        assert data["presets"][0]["id"] == "p1"
+        assert data["presets"][0]["name"] == "Мой вид"
+
+    def test_merge_import_trash_dedup(self):
+        load_view(self.page, confirm=True,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  tabs=[{"id": "t0", "name": "Keep", "url": "https://keep.com", "spaceId": "sp1"}],
+                  trash=[{"id": "t1", "name": "Old", "url": "https://t1.com",
+                          "spaceId": "sp1", "deletedAt": 111}])
+        self._import({
+            "blatt-tabs": True, "type": "backup", "backupVersion": 1,
+            "spaces": [{"id": "sp1", "name": "Main"}],
+            "tabs": [{"name": "New", "url": "https://new.com", "spaceId": "sp1"}],
+            "trash": [
+                {"id": "t1", "name": "Old dup", "url": "https://t1.com",
+                 "spaceId": "sp1", "deletedAt": 999},
+                {"id": "t2", "name": "Fresh", "url": "https://t2.com",
+                 "spaceId": "sp1", "deletedAt": 222},
+            ],
+        })
+        trash = read_local(self.page, "blattam-trash")
+        assert len(trash) == 2, trash
+        assert sorted(t["id"] for t in trash) == ["t1", "t2"], trash
+        t1 = [t for t in trash if t["id"] == "t1"][0]
+        assert t1["deletedAt"] == 111, t1  # существующая запись не продублирована/перезаписана
+
+    def test_merge_import_presets_dedup_by_id(self):
+        load_view(self.page, confirm=True,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  tabs=[{"id": "t0", "name": "Keep", "url": "https://keep.com", "spaceId": "sp1"}],
+                  presets=[{"id": "p1", "name": "Orig", "createdAt": 1, "data": self.VALID_DATA}],
+                  active_preset=None)
+        self._import({
+            "blatt-tabs": True, "type": "backup", "backupVersion": 1,
+            "tabs": [{"name": "New", "url": "https://new.com", "spaceId": "sp1"}],
+            "presets": [
+                {"id": "p1", "name": "Dup", "createdAt": 2,
+                 "data": dict(self.VALID_DATA, theme="dark")},
+                {"id": "p2", "name": "Second", "createdAt": 3, "data": self.VALID_DATA},
+            ],
+        })
+        self._wait_presets(2)
+        presets = read_local(self.page, "blattam-presets")
+        assert [p["id"] for p in presets] == ["p1", "p2"], presets
+        assert presets[0]["name"] == "Orig", presets
+        assert presets[0]["data"] == self.VALID_DATA, presets  # p1 не перезаписан
+
+    def test_merge_import_preset_only_file(self):
+        # Без confirm=True: preset-only импорт не должен спрашивать confirm
+        load_view(self.page,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  tabs=[{"id": "t0", "name": "Keep", "url": "https://keep.com", "spaceId": "sp1"}])
+        self._import({
+            "app": "blatttabs", "type": "preset", "version": 2,
+            "presets": [{"id": "px", "name": "X", "createdAt": 5, "data": self.VALID_DATA}],
+        })
+        self._wait_presets(1)
+        presets = read_local(self.page, "blattam-presets")
+        assert presets[0]["id"] == "px", presets
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [(t["name"], t["url"]) for t in tabs] == [("Keep", "https://keep.com")], tabs
+
+    def test_replace_import_clears_trash_and_presets(self):
+        load_view(self.page, confirm=True,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  tabs=[{"id": "t0", "name": "Old", "url": "https://old.com", "spaceId": "sp1"}],
+                  trash=[{"id": "t1", "name": "Gone", "url": "https://gone.com",
+                          "spaceId": "sp1", "deletedAt": 111}],
+                  presets=[{"id": "p1", "name": "Orig", "createdAt": 1, "data": self.VALID_DATA}],
+                  active_preset=None)
+        self._import_replace({
+            "blatt-tabs": True, "type": "backup", "backupVersion": 1,
+            "spaces": [{"id": "sp1", "name": "Main"}],
+            "tabs": [{"name": "F1", "url": "https://f1.example", "spaceId": "sp1"}],
+            "trash": [], "presets": [],
+        })
+        assert read_local(self.page, "blattam-trash") == []
+        assert read_local(self.page, "blattam-presets") == []
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [t["url"] for t in tabs] == ["https://f1.example"], tabs
+
+    def test_replace_import_preset_only_keeps_library(self):
+        seed_trash = [{"id": "t1", "name": "Gone", "url": "https://gone.com",
+                       "spaceId": "sp1", "deletedAt": 111}]
+        load_view(self.page, confirm=True,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  groups=[{"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False}],
+                  tabs=[{"id": "t0", "name": "Keep", "url": "https://keep.com", "spaceId": "sp1"}],
+                  trash=seed_trash,
+                  presets=[{"id": "p-old", "name": "Old", "createdAt": 1, "data": self.VALID_DATA}],
+                  active_preset=None)
+        self._import_replace({
+            "app": "blatttabs", "type": "preset", "version": 2,
+            "presets": [{"id": "p-new", "name": "New", "createdAt": 9, "data": self.VALID_DATA}],
+        })
+        presets = read_local(self.page, "blattam-presets")
+        assert [p["id"] for p in presets] == ["p-new"], presets
+        tabs = read_storage_raw(self.page, "blattam-tabs")
+        assert [(t["name"], t["url"]) for t in tabs] == [("Keep", "https://keep.com")], tabs
+        assert [s["id"] for s in read_storage_raw(self.page, "blattam-spaces")] == ["sp1"]
+        assert [g["id"] for g in read_storage_raw(self.page, "blattam-groups")] == ["g1"]
+        assert read_local(self.page, "blattam-trash") == seed_trash
+
+    def test_merge_import_legacy_file_keeps_trash_presets(self):
+        seed_trash = [{"id": "t1", "name": "Gone", "url": "https://gone.com",
+                       "spaceId": "sp1", "deletedAt": 111}]
+        seed_presets = [{"id": "p1", "name": "Orig", "createdAt": 1, "data": self.VALID_DATA}]
+        load_view(self.page, confirm=True,
+                  spaces=[{"id": "sp1", "name": "Main"}],
+                  tabs=[{"id": "t0", "name": "Keep", "url": "https://keep.com", "spaceId": "sp1"}],
+                  trash=seed_trash, presets=seed_presets, active_preset=None)
+        # Старый файл без trash/presets — корзина и пресеты не трогаем
+        self._import({
+            "blatt-tabs": True, "version": "1.0.0",
+            "spaces": [{"id": "sp1", "name": "Main"}],
+            "tabs": [{"name": "New", "url": "https://new.com", "spaceId": "sp1"}],
+        })
+        assert read_local(self.page, "blattam-trash") == seed_trash
+        assert read_local(self.page, "blattam-presets") == seed_presets
+        assert sorted(t["url"] for t in read_storage_raw(self.page, "blattam-tabs")) == \
+            ["https://keep.com", "https://new.com"]
 class TestFaqFileSync:
     """FAQ-пункт №6 (перенос данных на другое устройство файлом):
     data-i18n-маркверы faq6_q/faq6_a == словарь i18n.js (I18N.ru/I18N.en —
@@ -29795,3 +30182,248 @@ class TestRailOpacity:
             ".querySelector('.cust-lbl').textContent")
         assert left == "Left rail background opacity"
         assert right == "Right rail background opacity"
+
+
+class TestAppearanceScreenshot:
+    """Скриншот внешнего вида: кнопка в #theme-section справа от темы,
+    кадр через chrome.tabs.captureVisibleTab с .shot-mask (имена вкладок
+    и групп скрыты visibility:hidden, геометрия сохранена)."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self._errors = []
+        page.on("pageerror", self._on_err)
+        self._orig_viewport = page.viewport_size
+        page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        assert not self._errors, self._errors
+        page.remove_listener("pageerror", self._on_err)
+        page.set_viewport_size(self._orig_viewport)
+
+    def _on_err(self, err):
+        self._errors.append(str(err))
+
+    def _inject_real_styles(self):
+        theme = open(f"{EXT_PATH}/theme.css", encoding="utf-8").read()
+        html = open(f"{EXT_PATH}/view.html", encoding="utf-8").read()
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(() => { const st = document.createElement('style'); st.textContent = "
+            + json.dumps(theme + style)
+            + "; (document.head || document.documentElement).appendChild(st); })()")
+
+    def _seed(self, tabs=None, **kw):
+        if tabs is None:
+            tabs = [{"name": "Секретная вкладка", "url": "https://a.com",
+                     "spaceId": "sp1", "groupId": "g1"}]
+        load_view(
+            self.page,
+            tabs=tabs,
+            spaces=[{"id": "sp1", "name": "Main"}],
+            groups=[{"id": "g1", "name": "Секретная группа", "spaceId": "sp1",
+                     "collapsed": False}],
+            **kw)
+
+    def _install_capture_mock(self):
+        self.page.evaluate("""(() => {
+          window.__shotCalls = 0;
+          window.__downloads = [];
+          const origClick = HTMLAnchorElement.prototype.click;
+          HTMLAnchorElement.prototype.click = function () {
+            if (this.download) window.__downloads.push(this.download);
+          };
+          chrome.tabs.captureVisibleTab = function (windowId, opts, cb) {
+            window.__shotCalls = (window.__shotCalls || 0) + 1;
+            window.__shotMaskedAtCapture = document.body.classList.contains('shot-mask');
+            window.__shotNamesHidden = [...document.querySelectorAll('.tab-name, .gname')]
+              .every(e => getComputedStyle(e).visibility === 'hidden');
+            window.__shotModalOpen = document.getElementById('settings-modal').classList.contains('open');
+            cb('data:image/png;base64,AAAA');
+          };
+        })()""")
+
+    def _open(self):
+        self.page.locator("#settings-btn").click()
+
+    def test_shot_button_right_of_theme(self):
+        self._seed()
+        self._inject_real_styles()
+        self._open()
+        assert self.page.evaluate("!!document.getElementById('appearance-shot-btn')")
+        assert self.page.evaluate(
+            "document.getElementById('theme-section').contains(document.getElementById('appearance-shot-btn'))")
+        pos = self.page.evaluate("""(() => {
+          const b = document.getElementById('appearance-shot-btn').getBoundingClientRect();
+          const d = document.getElementById('theme-btn-dark').getBoundingClientRect();
+          return { left: b.left, darkRight: d.right };
+        })()""")
+        assert pos["left"] > pos["darkRight"], pos
+        # текст кнопки — из словаря ru (проверяется через evaluate)
+        assert self.page.evaluate(
+            "document.getElementById('appearance-shot-btn').textContent.trim()") == \
+            self.page.evaluate("I18N.ru.appearance_shot")
+
+    def test_shot_masks_names_and_closes_modal(self):
+        self._seed()
+        self._inject_real_styles()
+        self._install_capture_mock()
+        self._open()
+        self.page.locator("#appearance-shot-btn").click()
+        self.page.wait_for_timeout(200)
+        assert self.page.evaluate("window.__shotCalls") == 1
+        assert self.page.evaluate("window.__shotMaskedAtCapture") is True
+        assert self.page.evaluate("window.__shotNamesHidden") is True
+        assert self.page.evaluate("window.__shotModalOpen") is False
+        assert self.page.evaluate("document.body.classList.contains('shot-mask')") is False
+        assert "body.shot-mask .tab-name" in load_file("view.html")
+
+    def test_shot_downloads_png(self):
+        self._seed()
+        self._inject_real_styles()
+        self._install_capture_mock()
+        self._open()
+        self.page.locator("#appearance-shot-btn").click()
+        self.page.wait_for_timeout(200)
+        assert self.page.evaluate("JSON.stringify(window.__downloads)") == \
+            json.dumps(["blatttabs-appearance.png"])
+
+    def test_shot_layout_preserved(self):
+        self._seed()
+        self._inject_real_styles()
+        before = self.page.evaluate("""(() => {
+          const r = document.querySelector('.tab-card').getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height,
+                   name: document.querySelector('.tab-name').textContent };
+        })()""")
+        self._install_capture_mock()
+        self._open()
+        self.page.locator("#appearance-shot-btn").click()
+        self.page.wait_for_timeout(200)
+        after = self.page.evaluate("""(() => {
+          const r = document.querySelector('.tab-card').getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height,
+                   name: document.querySelector('.tab-name').textContent };
+        })()""")
+        assert after == before, (before, after)
+        assert after["name"] == "Секретная вкладка"
+
+    def test_shot_i18n_en(self):
+        self._seed(lang="en")
+        self._inject_real_styles()
+        self._open()
+        assert self.page.evaluate(
+            "document.getElementById('appearance-shot-btn').textContent.trim()") == \
+            self.page.evaluate("I18N.en.appearance_shot")
+
+    def test_shot_no_capture_api_noop(self):
+        self._seed()
+        self._inject_real_styles()
+        assert self.page.evaluate("typeof chrome.tabs.captureVisibleTab") == "undefined"
+        self.page.evaluate("window.__downloads = []")
+        self._open()
+        self.page.evaluate("document.getElementById('appearance-shot-btn').click()")
+        self.page.wait_for_timeout(200)
+        # без throw (fixture проверяет pageerror), модалка закрыта, скачиваний нет
+        assert self.page.evaluate(
+            "document.getElementById('settings-modal').classList.contains('open')") is False
+        assert self.page.evaluate("JSON.stringify(window.__downloads)") == "[]"
+
+    def test_shot_masks_icons_and_rail(self):
+        # data: URI фавикон — img гарантированно загружается (без error->fallback),
+        # поэтому .tab-favicon/.bt-icon остаются в DOM на время проверки
+        fav = ("data:image/png;base64,"
+               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+               "Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        self._seed(
+            tabs=[{"name": "Секретная вкладка", "url": "https://a.com",
+                   "spaceId": "sp1", "groupId": "g1", "favIconUrl": fav},
+                  {"name": "Вторая вкладка", "url": "https://b.com",
+                   "spaceId": "sp1", "groupId": "g1"}],
+            browser_tabs=[
+                {"id": "bt1", "url": "https://example.com", "title": "Rail Title",
+                 "favIconUrl": fav, "windowId": 1, "index": 0},
+                {"id": "bt2", "url": "https://example.org", "title": "Rail No Icon",
+                 "windowId": 1, "index": 1},
+            ])
+        self._inject_real_styles()
+        self.page.wait_for_selector(".bt-tab")
+        counts = self.page.evaluate("""(() => ({
+            tabFavicon: document.querySelectorAll('.tab-favicon').length,
+            tabFaviconFallback: document.querySelectorAll('.tab-favicon-fallback').length,
+            btIcon: document.querySelectorAll('.bt-icon').length,
+            btIconFallback: document.querySelectorAll('.bt-icon-fallback').length,
+            btTitle: document.querySelectorAll('.bt-title').length,
+        }))()""")
+        assert counts == {"tabFavicon": 1, "tabFaviconFallback": 1,
+                          "btIcon": 1, "btIconFallback": 1, "btTitle": 2}, counts
+        rects = lambda: self.page.evaluate("""(() => ({
+            card: (() => { const r = document.querySelector('.tab-card').getBoundingClientRect();
+                           return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
+            btTab: (() => { const r = document.querySelector('.bt-tab').getBoundingClientRect();
+                            return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
+        }))()""")
+        before = rects()
+        vis = self.page.evaluate("""(() => {
+            const sels = ['.tab-name', '.gname', '.tab-favicon', '.tab-favicon-fallback',
+                          '.bt-title', '.bt-icon', '.bt-icon-fallback'];
+            document.body.classList.add('shot-mask');
+            const masked = {};
+            for (const s of sels) {
+                const el = document.querySelector(s);
+                masked[s] = el ? getComputedStyle(el).visibility : null;
+            }
+            document.body.classList.remove('shot-mask');
+            const unmasked = {};
+            for (const s of sels) {
+                const el = document.querySelector(s);
+                unmasked[s] = el ? getComputedStyle(el).visibility : null;
+            }
+            return { masked: masked, unmasked: unmasked };
+        })()""")
+        assert all(v == "hidden" for v in vis["masked"].values()), vis
+        assert all(v != "hidden" for v in vis["unmasked"].values()), vis
+        # visibility:hidden не двигает геометрию
+        assert rects() == before, (before, rects())
+    def test_shot_masks_space_names(self):
+        load_view(
+            self.page,
+            tabs=[{"name": "Секретная вкладка", "url": "https://a.com",
+                   "spaceId": "sp1", "groupId": "g1"}],
+            spaces=[{"id": "sp1", "name": "SECRET-SPACE"},
+                    {"id": "sp2", "name": "Other"}],
+            groups=[{"id": "g1", "name": "Секретная группа", "spaceId": "sp1",
+                     "collapsed": False}])
+        self._inject_real_styles()
+        self.page.wait_for_selector(".chip-name")
+        assert self.page.evaluate(
+            "JSON.stringify([...document.querySelectorAll('.chip-name')].map(e => e.textContent))") == \
+            json.dumps(["SECRET-SPACE", "Other"], separators=(",", ":"))
+        assert self.page.evaluate("document.getElementById('meta-label').textContent") == "SECRET-SPACE"
+        state = self.page.evaluate("""(() => {
+            const rect = sel => { const r = document.querySelector(sel).getBoundingClientRect();
+                                  return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+            const before = { chip: rect('.space-chip'), metatitle: rect('.metatitle') };
+            const collect = () => ({
+                chipNames: [...document.querySelectorAll('.chip-name')].map(e => getComputedStyle(e).visibility),
+                metaLabel: getComputedStyle(document.getElementById('meta-label')).visibility,
+                metaCount: getComputedStyle(document.getElementById('meta-count')).visibility,
+                addSpaceBtn: getComputedStyle(document.getElementById('add-space-btn')).visibility,
+            });
+            document.body.classList.add('shot-mask');
+            const masked = collect();
+            const during = { chip: rect('.space-chip'), metatitle: rect('.metatitle') };
+            document.body.classList.remove('shot-mask');
+            const unmasked = collect();
+            return { before: before, during: during, masked: masked, unmasked: unmasked };
+        })()""")
+        assert state["masked"]["chipNames"] == ["hidden", "hidden"], state
+        assert state["masked"]["metaLabel"] == "hidden", state
+        # generic UI stays visible: counter and the + button are not names
+        assert state["masked"]["metaCount"] != "hidden", state
+        assert state["masked"]["addSpaceBtn"] != "hidden", state
+        assert state["during"] == state["before"], state
+        assert all(v != "hidden" for v in state["unmasked"]["chipNames"]), state
+        assert state["unmasked"]["metaLabel"] != "hidden", state
+        assert "body.shot-mask .chip-name" in load_file("view.html")
+        assert "body.shot-mask #meta-label" in load_file("view.html")

@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — BlatTabs</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#f3f1ec; --backdrop:rgba(35,30,22,.42);
+    --card:#ffffff; --card-2:#fbf9f5; --sunken:#efeae1;
+    --border:#e6dfd2; --border-strong:#d8cfbd;
+    --text:#201d18; --muted:#7d7466; --faint:#a89e8e;
+    --accent:#d97706; --accent-strong:#b45309; --accent-soft:#fef3d7;
+    --on-accent:#fffaf0;
+    --nav-active:#201d18; --nav-active-text:#fffaf0;
+    --shadow:0 1px 2px rgba(60,48,28,.06), 0 10px 28px rgba(60,48,28,.08);
+    --shadow-sm:0 1px 2px rgba(60,48,28,.07);
+    --radius:18px;
+    --seg-track:#efeae1;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  html[data-theme="dark"]{
+    --bg:#131110; --backdrop:rgba(0,0,0,.55);
+    --card:#211e1a; --card-2:#28231e; --sunken:#2d2822;
+    --border:#3a332b; --border-strong:#4a4237;
+    --text:#f3eee5; --muted:#a99d8c; --faint:#7d7261;
+    --accent:#f0b45a; --accent-strong:#f7c878; --accent-soft:#33291a;
+    --on-accent:#241a08;
+    --nav-active:#f0b45a; --nav-active-text:#241a08;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.42);
+    --shadow-sm:0 1px 2px rgba(0,0,0,.45);
+    --seg-track:#2d2822;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-size:14px; line-height:1.45;
+    transition:background .25s ease, color .25s ease;
+  }
+  button{font:inherit; color:inherit; cursor:pointer}
+  input,select{font:inherit; color:inherit}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:8px}
+
+  .backdrop{
+    min-height:100dvh; display:flex; align-items:center; justify-content:center;
+    padding:16px; background:var(--backdrop);
+  }
+  .modal{
+    width:min(1120px,100%); height:calc(100dvh - 32px); max-height:828px;
+    background:var(--bg); border:1px solid var(--border); border-radius:22px;
+    box-shadow:var(--shadow); overflow:hidden; display:flex; flex-direction:column;
+    transition:background .25s ease, border-color .25s ease;
+  }
+  .modal[hidden]{display:none}
+
+  /* ---------- Header ---------- */
+  .modal-header{
+    display:flex; align-items:center; gap:14px; padding:10px 20px 8px;
+    border-bottom:1px solid var(--border);
+  }
+  .brand-mark{
+    width:38px; height:38px; flex:none; border-radius:13px; display:grid; place-items:center;
+    background:var(--accent); color:var(--on-accent); font-weight:800; font-size:20px;
+    box-shadow:var(--shadow-sm);
+  }
+  .modal-header h1{margin:0; font-size:19px; line-height:1.15; letter-spacing:-.01em}
+  .modal-header p{margin:2px 0 0; color:var(--muted); font-size:13px}
+  .close{
+    margin-left:auto; width:32px; height:32px; flex:none; border-radius:11px;
+    border:1px solid transparent; background:transparent; font-size:16px; line-height:1;
+    color:var(--muted); display:grid; place-items:center;
+  }
+  .close:hover{background:var(--sunken); color:var(--text)}
+
+  /* ---------- Layout ---------- */
+  .layout{display:flex; flex:1; min-height:0}
+  .nav{
+    width:216px; flex:none; padding:18px 14px; display:flex; flex-direction:column; gap:6px;
+    border-right:1px solid var(--border);
+  }
+  .nav-item{
+    display:flex; align-items:center; gap:11px; padding:11px 13px; border:0; border-radius:13px;
+    background:transparent; text-align:left; font-weight:600; color:var(--muted);
+    transition:background .15s ease, color .15s ease;
+  }
+  .nav-item:hover{background:var(--sunken); color:var(--text)}
+  .nav-item.is-active{background:var(--nav-active); color:var(--nav-active-text); box-shadow:var(--shadow-sm)}
+  .nav-ic{
+    width:28px; height:28px; flex:none; border-radius:9px; display:grid; place-items:center;
+    background:var(--sunken); font-size:14px; color:var(--text);
+  }
+  .nav-item.is-active .nav-ic{background:rgba(255,255,255,.16); color:inherit}
+  html[data-theme="dark"] .nav-item.is-active .nav-ic{background:rgba(0,0,0,.14)}
+  .nav-foot{margin-top:auto; padding:12px 13px; border:1px dashed var(--border-strong); border-radius:13px; color:var(--muted); font-size:12.5px}
+  .nav-foot strong{display:block; color:var(--text); font-size:13px; margin-bottom:2px}
+
+  .content{flex:1; min-width:0; overflow-y:auto; padding:14px 20px}
+  .pane[hidden]{display:none}
+  .pane-head{margin:2px 2px 10px}
+  .pane-head h2{margin:0; font-size:16px; letter-spacing:-.01em}
+  .pane-head p{margin:3px 0 0; color:var(--muted); font-size:13px}
+
+  /* ---------- Bento grid & cards ---------- */
+  .bento{display:grid; grid-template-columns:repeat(3, 1fr); gap:12px}
+  #pane-general .bento, #pane-faq .bento{grid-template-columns:1fr 1fr}
+  .card.span2{grid-column:span 2}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+    box-shadow:var(--shadow-sm); padding:13px; min-width:0;
+    transition:background .25s ease, border-color .25s ease;
+  }
+  .card.wide{grid-column:1 / -1}
+  .card-h{display:flex; gap:11px; align-items:flex-start; margin-bottom:10px}
+  .chip-ic{
+    width:28px; height:28px; flex:none; border-radius:10px; display:grid; place-items:center;
+    background:var(--accent-soft); color:var(--accent-strong); font-size:16px; font-weight:700;
+  }
+  .card-h h3{margin:0; font-size:15px; letter-spacing:-.01em}
+  .card-h p{margin:2px 0 0; color:var(--muted); font-size:12.5px}
+
+  /* ---------- Buttons / inputs ---------- */
+  .btn{
+    padding:8px 13px; border-radius:999px; border:1px solid var(--border-strong);
+    background:var(--card); font-weight:600; font-size:13.5px; white-space:nowrap;
+    transition:background .15s ease, transform .05s ease;
+  }
+  .btn:hover{background:var(--sunken)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
+  .btn.primary:hover{background:var(--accent-strong)}
+  .text-input, select{
+    width:100%; padding:8px 12px; border-radius:13px; border:1px solid var(--border-strong);
+    background:var(--card-2); font-size:14px;
+  }
+  .text-input::placeholder{color:var(--faint)}
+  .text-input:focus, select:focus{outline:2px solid var(--accent); outline-offset:1px; border-color:var(--accent)}
+
+  /* Segmented pill */
+  .segmented{
+    display:flex; padding:4px; gap:4px; background:var(--seg-track);
+    border:1px solid var(--border); border-radius:999px; width:100%;
+  }
+  .segmented button{
+    flex:1; padding:8px 8px; border:0; border-radius:999px; background:transparent;
+    font-weight:700; font-size:13.5px; color:var(--muted);
+  }
+  .segmented button.is-active{
+    background:var(--card); color:var(--text); box-shadow:0 2px 8px rgba(50,40,20,.14);
+  }
+
+  /* Presets */
+  .preset-form{display:flex; gap:10px}
+  .preset-form .text-input{flex:1}
+  .preset-list{display:flex; flex-direction:row; gap:10px; margin-top:12px}
+  .preset{
+    flex:1;
+    display:flex; align-items:center; gap:13px; padding:8px 12px; text-align:left;
+    border:1px solid var(--border); border-radius:15px; background:var(--card-2);
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .preset:hover{border-color:var(--border-strong)}
+  .preset.is-active{border-color:var(--accent); background:var(--accent-soft)}
+  .preview-chips{display:flex; flex:none}
+  .preview-chips i{
+    width:24px; height:24px; border-radius:9px; background:var(--c); border:2px solid var(--card);
+    margin-left:-7px; box-shadow:var(--shadow-sm);
+  }
+  .preview-chips i:first-child{margin-left:0}
+  .preset-name{font-weight:700}
+  .badge{margin-left:auto; flex:none; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700;
+    background:var(--accent); color:var(--on-accent)}
+  .badge.muted{background:var(--sunken); color:var(--muted)}
+  .row-actions{display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap}
+  .row-actions .hint{color:var(--muted); font-size:12.5px}
+
+  /* Theme mini previews */
+  .theme-tiles{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+  .theme-tile{border-radius:12px; padding:8px; border:1px solid var(--border)}
+  .theme-tile .tt-bar{height:8px; border-radius:4px; margin-bottom:6px}
+  .theme-tile .tt-row{height:6px; border-radius:3px; margin-bottom:5px}
+  .theme-tile.light{background:#fff; border-color:#e6dfd2}
+  .theme-tile.light .tt-bar{background:#201d18} .theme-tile.light .tt-row{background:#e9e2d4}
+  .theme-tile.dark{background:#28231e; border-color:#3a332b}
+  .theme-tile.dark .tt-bar{background:#f0b45a} .theme-tile.dark .tt-row{background:#453d32}
+  .theme-note{margin:10px 0 0; color:var(--muted); font-size:13px}
+
+  /* Colors */
+  .color-list{display:flex; flex-direction:column}
+  .color-row{
+    display:flex; align-items:center; gap:11px; padding:4px 2px;
+    border-bottom:1px solid var(--border);
+  }
+  .color-row:last-child{border-bottom:0; padding-bottom:2px}
+  .swatch-dot{
+    width:28px; height:28px; flex:none; border-radius:12px; border:1px solid var(--border-strong);
+    box-shadow:var(--shadow-sm);
+  }
+  .color-meta{flex:1; min-width:0; display:flex; align-items:baseline; gap:8px}
+  .color-meta label{display:block; white-space:nowrap; font-weight:600; font-size:13.5px}
+  .color-meta .hex{white-space:nowrap; color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums}
+  input[type="color"]{
+    -webkit-appearance:none; appearance:none; width:28px; height:28px; flex:none;
+    border:1px solid var(--border-strong); border-radius:11px; padding:0; background:none; cursor:pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper{padding:3px}
+  input[type="color"]::-webkit-color-swatch{border:0; border-radius:8px}
+  input[type="color"]::-moz-color-swatch{border:0; border-radius:8px}
+
+  /* Sliders */
+  .slider-row{padding:2px 2px 4px}
+  .slider-row + .slider-row{border-top:1px solid var(--border)}
+  .slider-top{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:4px; line-height:1.25}
+  .slider-top label{font-weight:600; font-size:13.5px}
+  .slider-top output{font-variant-numeric:tabular-nums; font-weight:700; color:var(--accent-strong);
+    background:var(--accent-soft); padding:2px 8px; border-radius:999px; font-size:12.5px; line-height:1.25}
+  input[type="range"]{
+    --fill:50%; -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:999px;
+    background:linear-gradient(to right, var(--accent) var(--fill), var(--sunken) var(--fill));
+    height:18px; margin:0; line-height:1;
+    outline-offset:6px; cursor:pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:18px; height:18px; border-radius:50%;
+    background:var(--card); border:2px solid var(--accent); box-shadow:0 2px 6px rgba(50,40,20,.25);
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:16px; height:16px; border-radius:50%; background:var(--card);
+    border:2px solid var(--accent); box-shadow:0 2px 6px rgba(50,40,20,.25);
+  }
+
+  /* Font */
+  .field{margin-bottom:8px}
+  .field:last-of-type{margin-bottom:0}
+  .field label{display:block; font-weight:600; font-size:13.5px; margin-bottom:6px}
+  .font-preview{
+    margin:10px 0 0; padding:8px 13px; line-height:1.25; border:1px dashed var(--border-strong); border-radius:13px;
+    background:var(--card-2); font-size:20px;
+  }
+
+  /* Background */
+  .bg-strip{display:flex; gap:12px; margin-top:10px; flex-wrap:wrap}
+  .bg-chip{
+    width:104px; height:44px; border-radius:14px; border:2px solid var(--border);
+    padding:0; position:relative; overflow:hidden;
+  }
+  .bg-chip.is-active{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft)}
+  .bg-chip span{position:absolute; inset:auto 8px 7px auto; font-size:11px; font-weight:700;
+    background:rgba(0,0,0,.45); color:#fff; padding:2px 7px; border-radius:999px}
+  .bg-1{background:linear-gradient(135deg,#e8dcc4,#b7c4a8)}
+  .bg-2{background:linear-gradient(135deg,#3a352e,#171512)}
+  .bg-3{background:linear-gradient(135deg,#e8a33d,#c96f2e)}
+  .bg-4{background:linear-gradient(135deg,#cfd8d3,#8fa39a)}
+  .bg-note{margin:10px 0 0; color:var(--muted); font-size:13px}
+
+  /* General toggles */
+  .toggle-row{display:flex; align-items:center; gap:14px; padding:12px 2px}
+  .toggle-row + .toggle-row{border-top:1px solid var(--border)}
+  .toggle-row strong{display:block; font-size:14px}
+  .toggle-row p{margin:2px 0 0; color:var(--muted); font-size:12.5px}
+  .switch{
+    margin-left:auto; flex:none; width:50px; height:29px; border-radius:999px; border:1px solid var(--border-strong);
+    background:var(--sunken); padding:0; position:relative; transition:background .18s ease;
+  }
+  .switch .knob{
+    position:absolute; top:3px; left:3px; width:21px; height:21px; border-radius:50%;
+    background:var(--card); box-shadow:0 1px 4px rgba(0,0,0,.25); transition:left .18s ease;
+  }
+  .switch.is-on{background:var(--accent); border-color:var(--accent)}
+  .switch.is-on .knob{left:24px}
+
+  /* Hotkeys */
+  .hint{margin:0 0 14px; color:var(--muted); font-size:13px}
+  .hk-row{
+    display:flex; align-items:center; gap:14px; padding:13px 2px; border-bottom:1px solid var(--border);
+  }
+  .hk-row:last-child{border-bottom:0}
+  .hk-name{font-weight:700; width:150px; flex:none}
+  .hk-desc{color:var(--muted); font-size:13px; flex:1; min-width:0}
+  .hk-box{
+    min-width:132px; padding:9px 16px; border-radius:12px; border:1px solid var(--border-strong);
+    background:var(--card-2); font-weight:700; font-variant-numeric:tabular-nums;
+    box-shadow:var(--shadow-sm); text-align:center;
+  }
+  .hk-box:hover{border-color:var(--accent)}
+  .hk-box.empty{color:var(--faint); font-weight:600}
+  .hk-box.listening{border-color:var(--accent); background:var(--accent-soft); color:var(--accent-strong)}
+
+  /* FAQ / About */
+  .faq-q{font-size:15px; font-weight:700; margin:0 0 7px}
+  .faq-a{margin:0; color:var(--muted); font-size:13.5px}
+  .about{text-align:center; padding:36px 28px}
+  .about .brand-mark{width:56px; height:56px; border-radius:17px; font-size:26px; margin:0 auto 14px}
+  .about h3{margin:0 0 6px; font-size:18px}
+  .version{display:inline-block; margin:4px 0 12px; padding:4px 12px; border-radius:999px;
+    background:var(--accent-soft); color:var(--accent-strong); font-weight:700; font-size:12.5px}
+  .about p{margin:0 auto 18px; max-width:420px; color:var(--muted)}
+  .about-status{min-height:18px; margin-top:12px; color:var(--muted); font-size:13px}
+
+  #reopen{margin:0 auto; padding:12px 22px}
+  @media (max-width:760px){
+    .layout{flex-direction:column}
+    .nav{width:auto; flex-direction:row; flex-wrap:wrap; border-right:0; border-bottom:1px solid var(--border)}
+    .nav-foot{display:none}
+    .bento{grid-template-columns:1fr}
+    .hk-name{width:auto}
+    .hk-desc{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="backdrop">
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <header class="modal-header">
+      <div class="brand-mark" aria-hidden="true">B</div>
+      <div>
+        <h1 id="modal-title">Настройки</h1>
+        <p>BlatTabs · внешний вид и поведение</p>
+      </div>
+      <button class="close" id="closeBtn" type="button" aria-label="Закрыть настройки">✕</button>
+    </header>
+
+    <div class="layout">
+      <nav class="nav" aria-label="Разделы настроек">
+        <button class="nav-item is-active" type="button" data-pane="pane-appearance" aria-current="page"><span class="nav-ic">◐</span>Внешний вид</button>
+        <button class="nav-item" type="button" data-pane="pane-general"><span class="nav-ic">⚙</span>Общие</button>
+        <button class="nav-item" type="button" data-pane="pane-hotkeys"><span class="nav-ic">⌨</span>Горячие клавиши</button>
+        <button class="nav-item" type="button" data-pane="pane-faq"><span class="nav-ic">?</span>FAQ</button>
+        <button class="nav-item" type="button" data-pane="pane-about"><span class="nav-ic">ℹ</span>О программе</button>
+        <div class="nav-foot"><strong>BlatTabs</strong>Версия 2.7.1 · монохром + тёплый акцент</div>
+      </nav>
+
+      <main class="content">
+        <!-- ===== Внешний вид ===== -->
+        <section class="pane" id="pane-appearance" aria-label="Внешний вид">
+          <div class="bento">
+
+            <article class="card span2" aria-labelledby="h-presets">
+              <div class="card-h"><span class="chip-ic">▤</span>
+                <div><h3 id="h-presets">Пресеты</h3><p>Сохранённые наборы настроек для быстрого переключения</p></div>
+              </div>
+              <div class="preset-form">
+                <input class="text-input" id="presetName" type="text" placeholder="Название нового вида…" aria-label="Название нового вида">
+                <button class="btn primary" id="savePreset" type="button">Сохранить вид</button>
+              </div>
+              <div class="preset-list" id="presetList">
+                <button class="preset is-active" type="button">
+                  <span class="preview-chips" aria-hidden="true"><i style="--c:#f0b45a"></i><i style="--c:#28231e"></i><i style="--c:#3a352e"></i></span>
+                  <span class="preset-name">Тёмный рабочий</span><span class="badge">Активен</span>
+                </button>
+                <button class="preset" type="button">
+                  <span class="preview-chips" aria-hidden="true"><i style="--c:#e8a33d"></i><i style="--c:#ffffff"></i><i style="--c:#efeae1"></i></span>
+                  <span class="preset-name">Светлый</span><span class="badge muted">Пресет</span>
+                </button>
+              </div>
+              <div class="row-actions">
+                <button class="btn" id="exportBtn" type="button">Экспорт</button>
+                <button class="btn" id="importBtn" type="button">Импорт</button>
+                <input type="file" id="importFile" accept=".json,application/json" hidden>
+                <span class="hint">JSON-файл со всеми настройками</span>
+              </div>
+            </article>
+
+            <article class="card" aria-labelledby="h-theme">
+              <div class="card-h"><span class="chip-ic">◐</span>
+                <div><h3 id="h-theme">Тема</h3><p>Светлая или тёмная оболочка</p></div>
+              </div>
+              <div class="segmented" role="group" aria-label="Тема">
+                <button type="button" class="is-active" data-theme-val="light" aria-pressed="true">Светлая</button>
+                <button type="button" data-theme-val="dark" aria-pressed="false">Тёмная</button>
+              </div>
+              <div class="theme-tiles" aria-hidden="true">
+                <div class="theme-tile light"><div class="tt-bar"></div><div class="tt-row"></div><div class="tt-row"></div></div>
+                <div class="theme-tile dark"><div class="tt-bar"></div><div class="tt-row"></div><div class="tt-row"></div></div>
+              </div>
+              <p class="theme-note" id="themeNote">Светлая тема — воздушная, на тёплом белом фоне.</p>
+            </article>
+
+            <article class="card" aria-labelledby="h-colors">
+              <div class="card-h"><span class="chip-ic">●</span>
+                <div><h3 id="h-colors">Цвета</h3><p>Монохром + акцент</p></div>
+              </div>
+              <div class="color-list">
+                <div class="color-row"><span class="swatch-dot" data-dot="tabs"></span><div class="color-meta"><label>Цвет вкладок</label><span class="hex" data-hex="tabs">#4A443B</span></div><input type="color" value="#4A443B" data-color="tabs" aria-label="Цвет вкладок"></div>
+                <div class="color-row"><span class="swatch-dot" data-dot="bg"></span><div class="color-meta"><label>Фон страницы</label><span class="hex" data-hex="bg">#F7F4EE</span></div><input type="color" value="#F7F4EE" data-color="bg" aria-label="Фон страницы"></div>
+                <div class="color-row"><span class="swatch-dot" data-dot="rails"></span><div class="color-meta"><label>Боковые рейки</label><span class="hex" data-hex="rails">#EAE4D8</span></div><input type="color" value="#EAE4D8" data-color="rails" aria-label="Боковые рейки"></div>
+                <div class="color-row"><span class="swatch-dot" data-dot="text"></span><div class="color-meta"><label>Основной текст</label><span class="hex" data-hex="text">#23201C</span></div><input type="color" value="#23201C" data-color="text" aria-label="Основной текст"></div>
+                <div class="color-row"><span class="swatch-dot" data-dot="accent"></span><div class="color-meta"><label>Акцент</label><span class="hex" data-hex="accent">#E8A33D</span></div><input type="color" value="#E8A33D" data-color="accent" aria-label="Акцент"></div>
+              </div>
+            </article>
+
+            <article class="card" aria-labelledby="h-size">
+              <div class="card-h"><span class="chip-ic">⇕</span>
+                <div><h3 id="h-size">Размер и форма</h3><p>Скругление и плотность</p></div>
+              </div>
+              <div class="slider-row">
+                <div class="slider-top"><label for="r-radius">Скругление карточек</label><output id="o-radius" for="r-radius">16 px</output></div>
+                <input type="range" id="r-radius" min="0" max="24" step="1" value="16" data-unit=" px">
+              </div>
+              <div class="slider-row">
+                <div class="slider-top"><label for="r-gap">Зазор между карточками</label><output id="o-gap" for="r-gap">16 px</output></div>
+                <input type="range" id="r-gap" min="4" max="32" step="1" value="16" data-unit=" px">
+              </div>
+              <div class="slider-row">
+                <div class="slider-top"><label for="r-height">Высота карточки</label><output id="o-height" for="r-height">72 px</output></div>
+                <input type="range" id="r-height" min="48" max="120" step="1" value="72" data-unit=" px">
+              </div>
+              <div class="slider-row">
+                <div class="slider-top"><label for="r-opacity">Прозрачность вкладок</label><output id="o-opacity" for="r-opacity">92%</output></div>
+                <input type="range" id="r-opacity" min="40" max="100" step="1" value="92" data-unit="%">
+              </div>
+            </article>
+
+            <article class="card" aria-labelledby="h-font">
+              <div class="card-h"><span class="chip-ic">Aa</span>
+                <div><h3 id="h-font">Шрифт</h3><p>Семейство и размер текста</p></div>
+              </div>
+              <div class="field">
+                <label for="fontFamily">Семейство шрифта</label>
+                <select id="fontFamily">
+                  <option value="system" selected>Системный</option>
+                  <option value="serif">С засечками</option>
+                  <option value="mono">Моноширинный</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="fontSize">Размер шрифта</label>
+                <select id="fontSize">
+                  <option value="small">Маленький</option>
+                  <option value="medium" selected>Средний</option>
+                  <option value="large">Большой</option>
+                </select>
+              </div>
+              <p class="font-preview" id="fontPreview">Aa · Буквы и цифры 123</p>
+            </article>
+
+            <article class="card wide" aria-labelledby="h-bg">
+              <div class="card-h"><span class="chip-ic">▦</span>
+                <div><h3 id="h-bg">Фон</h3><p>Своё изображение или готовый градиент</p></div>
+              </div>
+              <div class="row-actions" style="margin-top:0">
+                <button class="btn primary" id="uploadBg" type="button">Загрузить фон</button>
+                <input type="file" id="bgFile" accept="image/*" hidden>
+                <span class="hint" id="bgName">Фон по умолчанию</span>
+              </div>
+              <div class="bg-strip" role="group" aria-label="Готовые фоны">
+                <button class="bg-chip bg-1 is-active" type="button" aria-label="Градиент «Поле»"><span>Поле</span></button>
+                <button class="bg-chip bg-2" type="button" aria-label="Градиент «Ночь»"><span>Ночь</span></button>
+                <button class="bg-chip bg-3" type="button" aria-label="Градиент «Янтарь»"><span>Янтарь</span></button>
+                <button class="bg-chip bg-4" type="button" aria-label="Градиент «Туман»"><span>Туман</span></button>
+              </div>
+            </article>
+
+          </div>
+        </section>
+
+        <!-- ===== Общие ===== -->
+        <section class="pane" id="pane-general" aria-label="Общие" hidden>
+          <div class="pane-head"><h2>Общие</h2><p>Язык интерфейса и поведение поиска.</p></div>
+          <div class="bento">
+            <article class="card" aria-labelledby="h-lang">
+              <div class="card-h"><span class="chip-ic">Я</span>
+                <div><h3 id="h-lang">Язык</h3><p>Язык интерфейса и подсказок</p></div>
+              </div>
+              <div class="segmented" role="group" aria-label="Язык">
+                <button type="button" class="is-active" aria-pressed="true">Русский</button>
+                <button type="button" aria-pressed="false">English</button>
+              </div>
+              <p class="theme-note">Переключение языка применяется ко всем разделам настроек.</p>
+            </article>
+
+            <article class="card" aria-labelledby="h-search">
+              <div class="card-h"><span class="chip-ic">⌕</span>
+                <div><h3 id="h-search">Поиск</h3><p>Как открывается и ведёт себя поиск</p></div>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Быстрый поиск</strong><p>Показывать строку поиска вверху страницы</p></div>
+                <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Быстрый поиск"><span class="knob"></span></button>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Автофокус в поиск</strong><p>Перемещать фокус в поле поиска при открытии вкладки</p></div>
+                <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Автофокус в поиск"><span class="knob"></span></button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ===== Горячие клавиши ===== -->
+        <section class="pane" id="pane-hotkeys" aria-label="Горячие клавиши" hidden>
+          <div class="pane-head"><h2>Горячие клавиши</h2><p>Сочетания для навигации по вкладкам.</p></div>
+          <article class="card">
+            <div class="card-h"><span class="chip-ic">⌨</span>
+              <div><h3>Клавиши</h3><p>Нажмите на поле справа, затем — нужную клавишу</p></div>
+            </div>
+            <p class="hint">Нажмите на поле справа и затем клавишу, чтобы назначить сочетание. «Не задано» — клавиша пока не назначена. Esc отменяет запись.</p>
+            <div class="hk-row"><span class="hk-name">Далее</span><span class="hk-desc">Переход к следующей вкладке</span><button class="hk-box" type="button" data-key="ArrowDown">↓</button></div>
+            <div class="hk-row"><span class="hk-name">Назад</span><span class="hk-desc">Переход к предыдущей вкладке</span><button class="hk-box" type="button" data-key="ArrowUp">↑</button></div>
+            <div class="hk-row"><span class="hk-name">Открыть вкладку</span><span class="hk-desc">Открыть выбранную вкладку</span><button class="hk-box" type="button" data-key="Enter">Enter</button></div>
+            <div class="hk-row"><span class="hk-name">Удалить вкладку</span><span class="hk-desc">Убрать выбранную вкладку из списка</span><button class="hk-box" type="button" data-key="Delete">Delete</button></div>
+            <div class="hk-row"><span class="hk-name">Поиск</span><span class="hk-desc">Перейти к полю поиска</span><button class="hk-box empty" type="button" data-key="">не задано</button></div>
+          </article>
+        </section>
+
+        <!-- ===== FAQ ===== -->
+        <section class="pane" id="pane-faq" aria-label="FAQ" hidden>
+          <div class="pane-head"><h2>FAQ</h2><p>Частые вопросы о настройках.</p></div>
+          <div class="bento">
+            <article class="card">
+              <h3 class="faq-q">Как сохранить свой внешний вид?</h3>
+              <p class="faq-a">Введите название в карточке «Пресеты» и нажмите «Сохранить вид» — новый пресет появится в списке и будет доступен для быстрого переключения.</p>
+            </article>
+            <article class="card">
+              <h3 class="faq-q">Что делает кнопка «Экспорт»?</h3>
+              <p class="faq-a">Экспорт сохраняет все настройки в JSON-файл, а «Импорт» восстанавливает их из файла — удобно при смене компьютера или браузера.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ===== О программе ===== -->
+        <section class="pane" id="pane-about" aria-label="О программе" hidden>
+          <div class="pane-head"><h2>О программе</h2><p>Информация о расширении.</p></div>
+          <article class="card about">
+            <div class="brand-mark" aria-hidden="true">B</div>
+            <h3>BlatTabs</h3>
+            <span class="version">Версия 2.7.1</span>
+            <p>BlatTabs — расширение для новой вкладки: быстрый поиск, карточки и боковые рейки на тёплой монохромной теме.</p>
+            <button class="btn primary" id="checkUpdates" type="button">Проверить обновления</button>
+            <div class="about-status" id="updateStatus" aria-live="polite"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+  <button class="btn primary" id="reopen" type="button" hidden>Открыть настройки</button>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* Nav switching: exactly one pane */
+  var navItems = Array.prototype.slice.call(document.querySelectorAll('.nav-item'));
+  var panes = {};
+  document.querySelectorAll('.pane').forEach(function(p){ panes[p.id] = p; });
+  function showPane(id){
+    navItems.forEach(function(btn){
+      var active = btn.dataset.pane === id;
+      btn.classList.toggle('is-active', active);
+      if (active) btn.setAttribute('aria-current','page'); else btn.removeAttribute('aria-current');
+    });
+    Object.keys(panes).forEach(function(k){ panes[k].hidden = (k !== id); });
+  }
+  navItems.forEach(function(btn){ btn.addEventListener('click', function(){ showPane(btn.dataset.pane); }); });
+
+  /* Theme segmented: light / dark on <html data-theme> */
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-theme-val]'));
+  var themeNote = document.getElementById('themeNote');
+  themeBtns.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var val = btn.dataset.themeVal;
+      document.documentElement.dataset.theme = val;
+      themeBtns.forEach(function(b){
+        var on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      themeNote.textContent = val === 'dark'
+        ? 'Тёмная тема — глубокие тёпло-серые карточки.'
+        : 'Светлая тема — воздушная, на тёплом белом фоне.';
+    });
+  });
+
+  /* Generic segmented groups (language): single active */
+  document.querySelectorAll('.segmented').forEach(function(group){
+    if (group.querySelector('[data-theme-val]')) return;
+    Array.prototype.forEach.call(group.querySelectorAll('button'), function(btn){
+      btn.addEventListener('click', function(){
+        Array.prototype.forEach.call(group.querySelectorAll('button'), function(b){
+          var on = b === btn;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+    });
+  });
+
+  /* Sliders: numeric label + track fill */
+  document.querySelectorAll('input[type="range"]').forEach(function(r){
+    function sync(){
+      var pct = (r.value - r.min) / (r.max - r.min) * 100;
+      r.style.setProperty('--fill', pct + '%');
+      var out = document.getElementById('o-' + r.id.slice(2));
+      if (out) out.textContent = r.value + (r.dataset.unit || '');
+    }
+    r.addEventListener('input', sync);
+    sync();
+  });
+
+  /* Colors: swatch dot + hex follow the color input */
+  function initDot(input){
+    var dot = document.querySelector('[data-dot="' + input.dataset.color + '"]');
+    var hex = document.querySelector('[data-hex="' + input.dataset.color + '"]');
+    function sync(){
+      if (dot) dot.style.background = input.value;
+      if (hex) hex.textContent = input.value.toUpperCase();
+    }
+    input.addEventListener('input', sync);
+    sync();
+  }
+  document.querySelectorAll('input[type="color"]').forEach(initDot);
+
+  /* Toggles */
+  document.querySelectorAll('.switch').forEach(function(sw){
+    sw.addEventListener('click', function(){
+      var on = sw.classList.toggle('is-on');
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  });
+
+  /* Presets: activate on click, create from input */
+  var presetList = document.getElementById('presetList');
+  function markActive(preset){
+    Array.prototype.forEach.call(presetList.querySelectorAll('.preset'), function(p){
+      var on = p === preset;
+      p.classList.toggle('is-active', on);
+      var badge = p.querySelector('.badge');
+      if (badge) { badge.textContent = on ? 'Активен' : 'Пресет'; badge.classList.toggle('muted', !on); }
+    });
+  }
+  presetList.addEventListener('click', function(e){
+    var p = e.target.closest('.preset');
+    if (p) markActive(p);
+  });
+  document.getElementById('savePreset').addEventListener('click', function(){
+    var nameInput = document.getElementById('presetName');
+    var name = nameInput.value.trim() || 'Новый вид';
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'preset';
+    btn.innerHTML = '<span class="preview-chips" aria-hidden="true">' +
+      '<i style="--c:#e8a33d"></i><i style="--c:#f7f4ee"></i><i style="--c:#4a443b"></i></span>' +
+      '<span class="preset-name"></span><span class="badge muted">Пресет</span>';
+    btn.querySelector('.preset-name').textContent = name;
+    presetList.appendChild(btn);
+    markActive(btn);
+    nameInput.value = '';
+  });
+
+  /* Export / Import */
+  document.getElementById('exportBtn').addEventListener('click', function(){
+    var data = { app:'BlatTabs', version:'2.7.1', theme:document.documentElement.dataset.theme, exportedAt:new Date().toISOString() };
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
+    a.download = 'blattabs-settings.json'; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 500);
+  });
+  var importFile = document.getElementById('importFile');
+  document.getElementById('importBtn').addEventListener('click', function(){ importFile.click(); });
+  importFile.addEventListener('change', function(){ if (importFile.files.length) importFile.value = ''; });
+
+  /* Font selects: live preview */
+  var fontPreview = document.getElementById('fontPreview');
+  function syncFont(){
+    var fam = document.getElementById('fontFamily').value;
+    var size = document.getElementById('fontSize').value;
+    fontPreview.style.fontFamily = fam === 'serif' ? 'Georgia, serif' : fam === 'mono' ? 'ui-monospace, Consolas, monospace' : 'system-ui, sans-serif';
+    fontPreview.style.fontSize = size === 'small' ? '16px' : size === 'large' ? '24px' : '20px';
+  }
+  document.getElementById('fontFamily').addEventListener('change', syncFont);
+  document.getElementById('fontSize').addEventListener('change', syncFont);
+
+  /* Background: upload + preset chips */
+  var bgFile = document.getElementById('bgFile');
+  var bgName = document.getElementById('bgName');
+  document.getElementById('uploadBg').addEventListener('click', function(){ bgFile.click(); });
+  bgFile.addEventListener('change', function(){
+    if (bgFile.files.length) bgName.textContent = 'Загружен: ' + bgFile.files[0].name;
+  });
+  document.querySelectorAll('.bg-chip').forEach(function(chip){
+    chip.addEventListener('click', function(){
+      document.querySelectorAll('.bg-chip').forEach(function(c){ c.classList.remove('is-active'); });
+      chip.classList.add('is-active');
+      bgName.textContent = 'Градиент: ' + (chip.querySelector('span') ? chip.querySelector('span').textContent : '');
+    });
+  });
+
+  /* Hotkey capture: click -> prompt -> first key press sets it */
+  var KEY_LABELS = { ArrowDown:'↓', ArrowUp:'↑', ArrowLeft:'←', ArrowRight:'→', ' ':'Пробел', Delete:'Delete', Enter:'Enter', Escape:'Esc' };
+  var capturing = null;
+  function stopCapture(restore){
+    if (!capturing) return;
+    if (restore) { capturing.textContent = capturing.dataset.prev || capturing.textContent; }
+    capturing.classList.remove('listening');
+    document.removeEventListener('keydown', onCaptureKey, true);
+    capturing = null;
+  }
+  function onCaptureKey(e){
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { stopCapture(true); return; }
+    var label = KEY_LABELS[e.key] || e.key.length === 1 ? (KEY_LABELS[e.key] || e.key.toUpperCase()) : e.key;
+    capturing.textContent = label;
+    capturing.dataset.key = e.key;
+    capturing.classList.remove('empty');
+    stopCapture(false);
+  }
+  document.querySelectorAll('.hk-box').forEach(function(box){
+    box.addEventListener('click', function(){
+      if (capturing && capturing !== box) stopCapture(true);
+      capturing = box;
+      box.dataset.prev = box.textContent;
+      box.textContent = 'Нажмите клавишу…';
+      box.classList.add('listening');
+      document.addEventListener('keydown', onCaptureKey, true);
+    });
+  });
+
+  /* About: check updates */
+  document.getElementById('checkUpdates').addEventListener('click', function(){
+    var status = document.getElementById('updateStatus');
+    status.textContent = 'Проверка…';
+    setTimeout(function(){ status.textContent = 'Версия 2.7.1 — последняя актуальная.'; }, 600);
+  });
+
+  /* Close / reopen */
+  var modal = document.getElementById('modal');
+  var reopen = document.getElementById('reopen');
+  document.getElementById('closeBtn').addEventListener('click', function(){
+    modal.hidden = true; reopen.hidden = false;
+  });
+  reopen.addEventListener('click', function(){
+    reopen.hidden = true; modal.hidden = false;
+  });
+})();
+</script>
+</body>
+</html>
