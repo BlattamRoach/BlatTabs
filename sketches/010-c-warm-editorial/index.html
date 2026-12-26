@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки — BlatTabs</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --paper:#f7efe0;
+    --paper-2:#f0e4cd;
+    --paper-3:#e7d8b8;
+    --card:#fffaf0;
+    --card-2:#fdf4e2;
+    --ink:#2e1d10;
+    --ink-2:#6f563a;
+    --ink-3:#9a7f5e;
+    --rule:#d9c6a3;
+    --rule-soft:#e6d8ba;
+    --accent:#d98a1e;
+    --accent-deep:#a86a08;
+    --accent-ink:#fff7e6;
+    --accent-soft:#fbe9c2;
+    --accent-soft-2:#f6dd9e;
+    --on:#b96f0d;
+    --ok:#7a5a1e;
+    --shadow:0 24px 60px rgba(88,54,18,.28), 0 4px 14px rgba(88,54,18,.18);
+    --radius:14px;
+    --serif:Georgia,"Times New Roman","Nimbus Roman",serif;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  }
+  html[data-theme="dark"]{
+    --paper:#221409;
+    --paper-2:#2c1b0e;
+    --paper-3:#38230f;
+    --card:#2e1c0f;
+    --card-2:#35200f;
+    --ink:#f4e7cd;
+    --ink-2:#d0b48c;
+    --ink-3:#a8895f;
+    --rule:#4e3418;
+    --rule-soft:#3e2912;
+    --accent:#f0a832;
+    --accent-deep:#ffbe55;
+    --accent-ink:#2b1803;
+    --accent-soft:#43300f;
+    --accent-soft-2:#5a3f12;
+    --on:#f0a832;
+    --ok:#e8b95a;
+    --shadow:0 24px 60px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.4);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--sans);
+    color:var(--ink);
+    line-height:1.6;
+    background:
+      radial-gradient(900px 500px at 18% -10%, rgba(240,168,50,.18), transparent 60%),
+      radial-gradient(800px 480px at 92% 110%, rgba(217,138,30,.14), transparent 60%),
+      var(--paper-2);
+    min-height:100vh;
+    display:flex;align-items:center;justify-content:center;
+    padding:28px 20px;
+    transition:background .25s ease,color .25s ease;
+  }
+  /* faint paper grain — pure CSS, no images */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(120,80,30,.022) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(90deg, rgba(120,80,30,.018) 0 1px, transparent 1px 4px);
+  }
+
+  /* ---------- modal ---------- */
+  .modal{
+    position:relative;z-index:1;
+    width:1020px;max-width:100%;
+    max-height:804px;
+    display:flex;flex-direction:column;
+    background:var(--paper);
+    border:1px solid var(--rule);
+    border-radius:18px;
+    box-shadow:var(--shadow);
+    overflow:hidden;
+  }
+  .modal-head{
+    display:flex;align-items:flex-end;justify-content:space-between;
+    padding:26px 32px 18px;
+    border-bottom:1px solid var(--rule);
+    background:linear-gradient(180deg, var(--card), var(--paper));
+  }
+  .kicker{
+    font-size:11px;letter-spacing:.28em;text-transform:uppercase;
+    color:var(--accent-deep);font-weight:700;margin-bottom:4px;
+  }
+  .modal-head h1{
+    font-family:var(--serif);font-size:36px;font-weight:700;line-height:1.1;letter-spacing:-.01em;
+  }
+  .modal-head h1 em{font-style:italic;color:var(--accent-deep)}
+  .modal-head p{color:var(--ink-2);font-size:14px;margin-top:6px}
+  .close-btn{
+    flex:0 0 auto;width:40px;height:40px;border-radius:50%;
+    border:1px solid var(--rule);background:var(--card);color:var(--ink);
+    font-size:20px;line-height:1;cursor:pointer;
+    display:grid;place-items:center;
+  }
+  .close-btn:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-deep)}
+
+  .layout{display:flex;flex:1;min-height:0}
+
+  /* ---------- nav ---------- */
+  nav{
+    width:228px;flex:0 0 228px;
+    border-right:1px solid var(--rule);
+    background:var(--paper-2);
+    padding:22px 16px;
+    display:flex;flex-direction:column;gap:6px;
+  }
+  nav .nav-caption{
+    font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--ink-3);
+    padding:0 12px 10px;font-weight:700;
+  }
+  .nav-item{
+    display:flex;align-items:baseline;gap:11px;text-align:left;
+    padding:12px 14px;border:1px solid transparent;border-radius:10px;
+    background:transparent;color:var(--ink-2);cursor:pointer;
+    font:inherit;font-size:15px;line-height:1.35;width:100%;
+  }
+  .nav-item .num{font-family:var(--serif);font-style:italic;font-size:13px;color:var(--ink-3);min-width:20px}
+  .nav-item:hover{background:var(--accent-soft)}
+  .nav-item.active{
+    background:var(--card);border-color:var(--accent);color:var(--ink);
+    box-shadow:inset 3px 0 0 var(--accent), 0 2px 8px rgba(140,90,20,.14);
+    font-weight:600;
+  }
+  .nav-item.active .num{color:var(--accent-deep)}
+  .nav-foot{margin-top:auto;padding:14px 12px 2px;border-top:1px solid var(--rule-soft);font-size:12.5px;color:var(--ink-3);line-height:1.55}
+  .nav-foot strong{color:var(--ink-2);font-family:var(--serif);font-size:14px}
+
+  /* ---------- panes ---------- */
+  main{flex:1;min-width:0;overflow-y:auto;padding:30px 36px 34px}
+  .pane{display:none}
+  .pane.active{display:block}
+  .pane > h2{
+    font-family:var(--serif);font-size:28px;line-height:1.15;margin-bottom:6px;
+  }
+  .pane > h2 em{font-style:italic;color:var(--accent-deep)}
+  .pane-intro{color:var(--ink-2);font-size:15px;max-width:56ch;margin-bottom:8px}
+
+  section{margin-top:34px;padding-top:26px;border-top:1px solid var(--rule)}
+  section:first-of-type{margin-top:26px}
+  .sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+  .sec-num{
+    font-family:var(--serif);font-style:italic;font-size:15px;color:var(--accent-deep);
+    border:1px solid var(--accent);border-radius:50%;width:32px;height:32px;flex:0 0 32px;
+    display:grid;place-items:center;background:var(--accent-soft);
+  }
+  .sec-head h3{font-family:var(--serif);font-size:21px;line-height:1.2}
+  .sec-head p{color:var(--ink-2);font-size:13.5px;margin-left:auto;text-align:right;max-width:280px}
+
+  .row{display:flex;align-items:center;gap:16px;padding:13px 0;border-bottom:1px dashed var(--rule-soft)}
+  .row:last-child{border-bottom:0}
+  .row .label{flex:1;min-width:0}
+  .row .label strong{display:block;font-size:15px;font-weight:600;line-height:1.4}
+  .row .label span{color:var(--ink-2);font-size:13.5px;line-height:1.5}
+  .hint{color:var(--ink-2);font-size:14px;margin-bottom:14px}
+  .hint strong{color:var(--accent-deep)}
+
+  /* segmented */
+  .seg{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--rule);border-radius:999px;background:var(--card)}
+  .seg button{
+    border:0;background:transparent;color:var(--ink-2);cursor:pointer;
+    font:inherit;font-size:14px;padding:8px 18px;border-radius:999px;line-height:1.3;
+  }
+  .seg button:hover{color:var(--ink)}
+  .seg button.active{background:var(--accent);color:var(--accent-ink);font-weight:700;box-shadow:0 2px 8px rgba(200,130,20,.35)}
+
+  /* inputs / buttons */
+  input[type="text"],select{
+    font:inherit;font-size:15px;color:var(--ink);
+    background:var(--card);border:1px solid var(--rule);border-radius:10px;
+    padding:10px 13px;line-height:1.35;
+  }
+  input[type="text"]:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn{
+    font:inherit;font-size:14.5px;cursor:pointer;border-radius:999px;
+    padding:10px 20px;line-height:1.35;border:1px solid var(--rule);
+    background:var(--card);color:var(--ink);
+  }
+  .btn:hover{border-color:var(--accent);background:var(--accent-soft)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+  .btn.primary:hover{background:var(--accent-deep);border-color:var(--accent-deep)}
+  .btn.small{padding:8px 16px;font-size:13.5px}
+  .preset-form{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+  .preset-form input{flex:1;min-width:200px}
+
+  /* preset tickets */
+  .ticket{
+    display:flex;align-items:center;gap:16px;
+    background:var(--card);border:1px solid var(--rule);border-radius:12px;
+    padding:14px 18px;margin-bottom:12px;position:relative;
+    box-shadow:0 2px 6px rgba(120,75,20,.08);
+  }
+  .ticket.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent), 0 4px 12px rgba(200,130,20,.18)}
+  .ticket .thumb{
+    width:52px;height:36px;flex:0 0 52px;border-radius:6px;border:1px solid var(--rule);
+    background:linear-gradient(135deg,#3a2412 0 55%, #c98a2e 55% 100%);
+  }
+  .ticket.light-ticket .thumb{background:linear-gradient(135deg,#fdf6e3 0 55%, #d98a1e 55% 100%)}
+  .ticket .info{flex:1;min-width:0}
+  .ticket .info strong{font-family:var(--serif);font-size:17px;display:block;line-height:1.3}
+  .ticket .info span{font-size:13px;color:var(--ink-2)}
+  .badge{
+    font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--accent-deep);background:var(--accent-soft);border:1px solid var(--accent);
+    padding:4px 10px;border-radius:999px;white-space:nowrap;
+  }
+  .ticket .perforation{width:1px;align-self:stretch;border-left:2px dashed var(--rule);position:relative}
+  .ticket .perforation::before,.ticket .perforation::after{
+    content:"";position:absolute;left:-9px;width:17px;height:17px;border-radius:50%;background:var(--paper);
+  }
+  .ticket .perforation::before{top:-22px}.ticket .perforation::after{bottom:-22px}
+  .ticket-actions{display:flex;gap:8px;flex:0 0 auto}
+
+  /* colors */
+  .swatch-dot{
+    width:30px;height:30px;border-radius:50%;flex:0 0 30px;
+    border:2px solid var(--card);box-shadow:0 0 0 1px var(--rule), 0 2px 6px rgba(0,0,0,.18);
+  }
+  input[type="color"]{
+    -webkit-appearance:none;appearance:none;width:44px;height:32px;flex:0 0 44px;
+    border:1px solid var(--rule);border-radius:8px;background:var(--card);
+    padding:3px;cursor:pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper{padding:0}
+  input[type="color"]::-webkit-color-swatch{border:0;border-radius:5px}
+  .hex{font-family:ui-monospace,Consolas,monospace;font-size:13.5px;color:var(--ink-2);min-width:64px;text-align:right}
+
+  /* sliders */
+  input[type="range"]{
+    -webkit-appearance:none;appearance:none;flex:1;min-width:160px;height:6px;border-radius:999px;
+    background:linear-gradient(90deg,var(--accent) var(--fill,50%), var(--paper-3) var(--fill,50%));
+    cursor:pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:22px;height:22px;border-radius:50%;
+    background:var(--accent);border:3px solid var(--card);box-shadow:0 0 0 1px var(--accent), 0 2px 6px rgba(120,75,20,.35);
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:18px;height:18px;border-radius:50%;background:var(--accent);
+    border:3px solid var(--card);box-shadow:0 0 0 1px var(--accent);
+  }
+  .num-value{
+    font-family:var(--serif);font-size:17px;min-width:52px;text-align:right;color:var(--accent-deep);font-weight:700;
+  }
+  .unit{font-size:13px;color:var(--ink-3)}
+
+  /* toggle pill sliders */
+  .toggle{position:relative;display:inline-block;flex:0 0 auto}
+  .toggle input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
+  .toggle .track{
+    display:block;width:56px;height:30px;border-radius:999px;
+    background:var(--paper-3);border:1px solid var(--rule);transition:background .2s ease;
+    position:relative;
+  }
+  .toggle .track::after{
+    content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;
+    background:var(--card);box-shadow:0 1px 4px rgba(90,55,15,.3);transition:left .2s ease;
+  }
+  .toggle input:checked + .track{background:var(--accent);border-color:var(--accent-deep)}
+  .toggle input:checked + .track::after{left:29px;background:var(--accent-ink)}
+  .toggle input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* background preview strip */
+  .preview-strip{
+    display:flex;height:64px;border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin-top:14px;
+  }
+  .preview-strip div{flex:1}
+  .preview-strip div:nth-child(1){background:linear-gradient(160deg,#f6e7c6,#e0b968)}
+  .preview-strip div:nth-child(2){background:linear-gradient(160deg,#8a5a26,#5a3410)}
+  .preview-strip div:nth-child(3){background:linear-gradient(160deg,#f0a832,#c96f08)}
+  .preview-strip div:nth-child(4){background:linear-gradient(160deg,#fdf6e3,#e7d3a6)}
+  .preview-strip div:nth-child(5){background:linear-gradient(160deg,#6b4220,#2e1d10)}
+  .preview-strip figcaption{font-size:13px;color:var(--ink-2);margin-top:8px}
+
+  /* hotkeys */
+  .key-box{
+    min-width:150px;text-align:center;font-family:var(--serif);font-size:16px;
+    padding:10px 16px;border:1px dashed var(--accent);border-radius:10px;
+    background:var(--accent-soft);color:var(--accent-deep);cursor:pointer;line-height:1.35;
+  }
+  .key-box:hover{background:var(--accent-soft-2)}
+  .key-box.waiting{background:var(--accent);color:var(--accent-ink);border-style:solid;font-weight:700}
+
+  /* FAQ / about */
+  details{border-bottom:1px dashed var(--rule-soft);padding:16px 0}
+  details summary{font-family:var(--serif);font-size:17.5px;cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline}
+  details summary::before{content:"+";color:var(--accent-deep);font-weight:700}
+  details[open] summary::before{content:"−"}
+  details p{color:var(--ink-2);margin:10px 0 2px 26px;max-width:60ch}
+  .about-card{
+    border:1px solid var(--rule);border-radius:14px;background:var(--card);padding:24px 26px;
+  }
+  .about-card .ver{font-family:var(--serif);font-size:30px;line-height:1.2}
+  .about-card .ver span{color:var(--accent-deep);font-style:italic}
+  .about-card p{color:var(--ink-2);margin:10px 0 18px;max-width:58ch}
+  .footer-note{margin-top:28px;padding-top:16px;border-top:1px solid var(--rule);font-size:13px;color:var(--ink-3)}
+  @media (max-width:760px){
+    .layout{flex-direction:column}
+    nav{width:auto;flex:none;border-right:0;border-bottom:1px solid var(--rule);flex-direction:row;flex-wrap:wrap}
+    nav .nav-caption,.nav-foot{display:none}
+    main{padding:22px 20px}
+  }
+</style>
+</head>
+<body>
+<div class="modal" id="settingsModal" role="dialog" aria-label="Настройки">
+  <header class="modal-head">
+    <div>
+      <div class="kicker">BlatTabs · страница</div>
+      <h1>Настройки <em>— в тёплых тонах</em></h1>
+      <p>Внешний вид, поиск и горячие клавиши. Всё меняется сразу.</p>
+    </div>
+    <button class="close-btn" id="closeBtn" aria-label="Закрыть">✕</button>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Разделы настроек">
+      <div class="nav-caption">Разделы</div>
+      <button class="nav-item active" data-pane="appearance"><span class="num">01</span>Внешний вид</button>
+      <button class="nav-item" data-pane="general"><span class="num">02</span>Общие</button>
+      <button class="nav-item" data-pane="hotkeys"><span class="num">03</span>Горячие клавиши</button>
+      <button class="nav-item" data-pane="faq"><span class="num">04</span>FAQ</button>
+      <button class="nav-item" data-pane="about"><span class="num">05</span>О программе</button>
+      <div class="nav-foot"><strong>BlatTabs</strong><br>Версия 2.7.1<br>Бумага, янтарь и спокойный ритм.</div>
+    </nav>
+
+    <main>
+      <!-- APPEARANCE -->
+      <div class="pane active" id="pane-appearance">
+        <h2>Внешний <em>вид</em></h2>
+        <p class="pane-intro">Пресеты, тема и цвета страницы. Изменения применяются сразу, без перезагрузки.</p>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">01</span><h3>Пресеты</h3><p>Сохраните текущий вид под своим именем.</p></div>
+          <form class="preset-form" id="presetForm">
+            <input type="text" id="presetName" placeholder="Название вида, например «Вечерний»" aria-label="Название вида">
+            <button class="btn primary" type="submit">Сохранить вид</button>
+          </form>
+          <div class="ticket active" data-preset="dark">
+            <div class="thumb" aria-hidden="true"></div>
+            <div class="info"><strong>Тёмный рабочий</strong><span>Тёмная тема · янтарный акцент · скругление 12</span></div>
+            <span class="badge">Активен</span>
+            <div class="perforation" aria-hidden="true"></div>
+            <div class="ticket-actions"><button class="btn small" type="button">Применить</button></div>
+          </div>
+          <div class="ticket light-ticket" data-preset="light">
+            <div class="thumb" aria-hidden="true"></div>
+            <div class="info"><strong>Светлый</strong><span>Светлая тема · бумажный фон · скругление 8</span></div>
+            <div class="perforation" aria-hidden="true"></div>
+            <div class="ticket-actions"><button class="btn small" type="button">Применить</button></div>
+          </div>
+          <div class="row" style="border-bottom:0">
+            <div class="label"><strong>Обмен пресетами</strong><span>Экспортируйте вид в файл или импортируйте ранее сохранённый.</span></div>
+            <button class="btn" type="button" id="exportBtn">Экспорт</button>
+            <button class="btn" type="button" id="importBtn">Импорт</button>
+          </div>
+        </section>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">02</span><h3>Тема</h3><p>Светлая бумага или тёмный какао.</p></div>
+          <div class="seg" role="group" aria-label="Тема">
+            <button type="button" class="active" data-theme-val="light">Светлая</button>
+            <button type="button" data-theme-val="dark">Тёмная</button>
+          </div>
+        </section>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">03</span><h3>Цвета</h3><p>Кликните по полю, чтобы изменить цвет.</p></div>
+          <div class="row"><div class="label"><strong>Цвет вкладок</strong></div><span class="swatch-dot" data-swatch></span><input type="color" value="#d98a1e" aria-label="Цвет вкладок"><span class="hex">#d98a1e</span></div>
+          <div class="row"><div class="label"><strong>Фон страницы</strong></div><span class="swatch-dot" data-swatch></span><input type="color" value="#f7efe0" aria-label="Фон страницы"><span class="hex">#f7efe0</span></div>
+          <div class="row"><div class="label"><strong>Боковые рейки</strong></div><span class="swatch-dot" data-swatch></span><input type="color" value="#f0e4cd" aria-label="Боковые рейки"><span class="hex">#f0e4cd</span></div>
+          <div class="row"><div class="label"><strong>Основной текст</strong></div><span class="swatch-dot" data-swatch></span><input type="color" value="#2e1d10" aria-label="Основной текст"><span class="hex">#2e1d10</span></div>
+          <div class="row"><div class="label"><strong>Акцент</strong></div><span class="swatch-dot" data-swatch></span><input type="color" value="#d98a1e" aria-label="Акцент"><span class="hex">#d98a1e</span></div>
+        </section>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">04</span><h3>Размер и форма</h3><p>Тяните ползунки — значение обновляется сразу.</p></div>
+          <div class="row"><div class="label"><strong>Скругление карточек</strong></div><input type="range" min="0" max="32" step="1" value="14" data-unit="px" aria-label="Скругление карточек"><span class="num-value">14 <span class="unit">px</span></span></div>
+          <div class="row"><div class="label"><strong>Зазор между карточками</strong></div><input type="range" min="4" max="48" step="1" value="16" data-unit="px" aria-label="Зазор между карточками"><span class="num-value">16 <span class="unit">px</span></span></div>
+          <div class="row"><div class="label"><strong>Высота карточки</strong></div><input type="range" min="120" max="320" step="4" value="180" data-unit="px" aria-label="Высота карточки"><span class="num-value">180 <span class="unit">px</span></span></div>
+          <div class="row"><div class="label"><strong>Прозрачность вкладок</strong></div><input type="range" min="20" max="100" step="1" value="92" data-unit="%" aria-label="Прозрачность вкладок"><span class="num-value">92 <span class="unit">%</span></span></div>
+        </section>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">05</span><h3>Шрифт</h3><p>Системные шрифты, без загрузки файлов.</p></div>
+          <div class="row"><div class="label"><strong>Шрифт интерфейса</strong><span>Заголовки и подписи на странице.</span></div>
+            <select aria-label="Шрифт интерфейса"><option selected>Georgia, serif</option><option>Times New Roman, serif</option><option>System sans</option></select></div>
+          <div class="row"><div class="label"><strong>Шрифт карточек</strong><span>Названия вкладок и превью.</span></div>
+            <select aria-label="Шрифт карточек"><option>System sans</option><option selected>Georgia, serif</option><option>Times New Roman, serif</option></select></div>
+        </section>
+
+        <section>
+          <div class="sec-head"><span class="sec-num">06</span><h3>Фон</h3><p>Собственное изображение вместо бумажного фона.</p></div>
+          <button class="btn" type="button" id="bgBtn">Загрузить фон</button>
+          <figure>
+            <div class="preview-strip" aria-label="Предпросмотр фона"><div></div><div></div><div></div><div></div><div></div></div>
+            <figcaption>Предпросмотр: тёплая палитра без загруженного изображения.</figcaption>
+          </figure>
+        </section>
+      </div>
+
+      <!-- GENERAL -->
+      <div class="pane" id="pane-general">
+        <h2>Общие <em>настройки</em></h2>
+        <p class="pane-intro">Язык интерфейса и поведение поиска.</p>
+        <section>
+          <div class="sec-head"><span class="sec-num">01</span><h3>Язык</h3><p>Язык интерфейса и подсказок.</p></div>
+          <div class="seg" role="group" aria-label="Язык">
+            <button type="button" class="active">Русский</button>
+            <button type="button">English</button>
+          </div>
+        </section>
+        <section>
+          <div class="sec-head"><span class="sec-num">02</span><h3>Поиск</h3><p>Как страница ведёт себя при поиске.</p></div>
+          <div class="row">
+            <div class="label"><strong>Быстрый поиск</strong><span>Открывать поиск по первой букве, без перехода на отдельную страницу.</span></div>
+            <label class="toggle"><input type="checkbox" checked aria-label="Быстрый поиск"><span class="track"></span></label>
+          </div>
+          <div class="row">
+            <div class="label"><strong>Автофокус в поиск</strong><span>Ставить курсор в поле поиска сразу после открытия страницы.</span></div>
+            <label class="toggle"><input type="checkbox" checked aria-label="Автофокус в поиск"><span class="track"></span></label>
+          </div>
+        </section>
+      </div>
+
+      <!-- HOTKEYS -->
+      <div class="pane" id="pane-hotkeys">
+        <h2>Горячие <em>клавиши</em></h2>
+        <p class="pane-intro">Нажмите на поле справа и затем клавишу — она будет назначена.</p>
+        <p class="hint">Подсказка: можно задать одну клавишу или сочетание с <strong>Ctrl</strong> / <strong>Alt</strong>. Нажмите <strong>Esc</strong>, чтобы отменить.</p>
+        <section style="border-top:0;padding-top:0;margin-top:8px">
+          <div class="row"><div class="label"><strong>Далее</strong><span>Следующая вкладка</span></div><button class="key-box" type="button">↓</button></div>
+          <div class="row"><div class="label"><strong>Назад</strong><span>Предыдущая вкладка</span></div><button class="key-box" type="button">↑</button></div>
+          <div class="row"><div class="label"><strong>Открыть вкладку</strong><span>Активировать выбранную вкладку</span></div><button class="key-box" type="button">Enter</button></div>
+          <div class="row"><div class="label"><strong>Удалить вкладку</strong><span>Закрыть выбранную вкладку</span></div><button class="key-box" type="button">Del</button></div>
+          <div class="row"><div class="label"><strong>Поиск</strong><span>Перейти к полю поиска</span></div><button class="key-box" type="button">не задано</button></div>
+        </section>
+      </div>
+
+      <!-- FAQ -->
+      <div class="pane" id="pane-faq">
+        <h2>Вопросы <em>и ответы</em></h2>
+        <p class="pane-intro">Частые вопросы о настройках и пресетах.</p>
+        <section style="border-top:0;padding-top:0;margin-top:8px">
+          <details open>
+            <summary>Как сохранить свой вид страницы?</summary>
+            <p>Откройте «Внешний вид», настройте тему, цвета и размеры, введите название в поле «Пресеты» и нажмите «Сохранить вид». Пресет появится в списке и будет доступен для применения в любой момент.</p>
+          </details>
+          <details>
+            <summary>Сохраняются ли настройки при перезагрузке?</summary>
+            <p>Да. Тема, цвета, размеры, язык и горячие клавиши сохраняются в настройках расширения и восстанавливаются при следующем открытии новой вкладки.</p>
+          </details>
+        </section>
+      </div>
+
+      <!-- ABOUT -->
+      <div class="pane" id="pane-about">
+        <h2>О <em>программе</em></h2>
+        <p class="pane-intro">BlatTabs — новая вкладка с карточками открытых вкладок.</p>
+        <section style="border-top:0;padding-top:0;margin-top:8px">
+          <div class="about-card">
+            <div class="ver">BlatTabs <span>версия 2.7.1</span></div>
+            <p>Расширение для браузера: собирает открытые вкладки в аккуратные карточки на новой вкладке, с поиском, пресетами оформления и горячими клавишами.</p>
+            <button class="btn primary" type="button" id="checkUpdatesBtn">Проверить обновления</button>
+          </div>
+        </section>
+      </div>
+
+      <p class="footer-note">BlatTabs · Настройки · Тёплая редакционная тема — прототип 010-c.</p>
+    </main>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var navItems = Array.prototype.slice.call(document.querySelectorAll(".nav-item"));
+  var panes = Array.prototype.slice.call(document.querySelectorAll(".pane"));
+  function showPane(id){
+    navItems.forEach(function(n){ n.classList.toggle("active", n.dataset.pane === id); });
+    panes.forEach(function(p){ p.classList.toggle("active", p.id === "pane-" + id); });
+  }
+  navItems.forEach(function(n){
+    n.addEventListener("click", function(){ showPane(n.dataset.pane); });
+  });
+  document.getElementById("closeBtn").addEventListener("click", function(){ document.getElementById("settingsModal").style.display = "none"; });
+
+  /* Theme segmented */
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-theme-val]'));
+  function setTheme(v){
+    document.documentElement.setAttribute("data-theme", v);
+    themeBtns.forEach(function(b){ b.classList.toggle("active", b.dataset.themeVal === v); });
+  }
+  themeBtns.forEach(function(b){ b.addEventListener("click", function(){ setTheme(b.dataset.themeVal); }); });
+
+  /* Generic segmented (language) */
+  document.querySelectorAll('.seg:not([data-theme-val])').forEach(function(){});
+  document.querySelectorAll(".seg").forEach(function(seg){
+    if (seg.querySelector("[data-theme-val]")) return;
+    Array.prototype.slice.call(seg.querySelectorAll("button")).forEach(function(b){
+      b.addEventListener("click", function(){
+        Array.prototype.slice.call(seg.querySelectorAll("button")).forEach(function(x){ x.classList.remove("active"); });
+        b.classList.add("active");
+      });
+    });
+  });
+
+  /* Sliders: numeric label + fill */
+  function paintRange(r){
+    var pct = ((r.value - r.min) / (r.max - r.min)) * 100;
+    r.style.setProperty("--fill", pct + "%");
+    var out = r.parentElement.querySelector(".num-value");
+    if (out) out.innerHTML = r.value + ' <span class="unit">' + (r.dataset.unit || "") + "</span>";
+  }
+  document.querySelectorAll('input[type="range"]').forEach(function(r){
+    paintRange(r);
+    r.addEventListener("input", function(){ paintRange(r); });
+  });
+
+  /* Colors: swatch dot + hex */
+  document.querySelectorAll('input[type="color"]').forEach(function(c){
+    var row = c.closest(".row"); if (!row) return;
+    var dot = row.querySelector("[data-swatch]"), hex = row.querySelector(".hex");
+    function sync(){ if (dot) dot.style.background = c.value; if (hex) hex.textContent = c.value; }
+    sync();
+    c.addEventListener("input", sync);
+  });
+
+  /* Toggles are native checkboxes — state flips on click. */
+
+  /* Hotkey capture */
+  document.querySelectorAll(".key-box").forEach(function(box){
+    box.addEventListener("click", function(){
+      var prev = box.textContent;
+      box.textContent = "Нажмите клавишу…";
+      box.classList.add("waiting");
+      function onKey(e){
+        e.preventDefault(); e.stopPropagation();
+        document.removeEventListener("keydown", onKey, true);
+        box.classList.remove("waiting");
+        if (e.key === "Escape") { box.textContent = prev; return; }
+        var parts = [];
+        if (e.ctrlKey) parts.push("Ctrl");
+        if (e.altKey) parts.push("Alt");
+        if (e.shiftKey) parts.push("Shift");
+        if (!["Control","Alt","Shift","Meta"].includes(e.key)) parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+        box.textContent = parts.length ? parts.join(" + ") : prev;
+      }
+      document.addEventListener("keydown", onKey, true);
+    });
+  });
+
+  /* Preset form + apply buttons (visual only) */
+  document.getElementById("presetForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var name = document.getElementById("presetName").value.trim();
+    if (!name) return;
+    var row = document.createElement("div");
+    row.className = "ticket";
+    row.innerHTML = '<div class="thumb" aria-hidden="true"></div><div class="info"><strong></strong><span>Новый вид · только что сохранён</span></div><div class="perforation" aria-hidden="true"></div><div class="ticket-actions"><button class="btn small" type="button">Применить</button></div>';
+    row.querySelector("strong").textContent = name;
+    document.querySelectorAll(".ticket.active").forEach(function(t){ t.classList.remove("active"); });
+    row.classList.add("active");
+    var badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "Активен";
+    row.insertBefore(badge, row.querySelector(".perforation"));
+    document.getElementById("presetForm").insertAdjacentElement("afterend", row);
+    document.getElementById("presetName").value = "";
+  });
+  document.querySelectorAll(".ticket").forEach(function(t){
+    var btn = t.querySelector(".ticket-actions .btn");
+    if (btn) btn.addEventListener("click", function(){
+      document.querySelectorAll(".ticket.active").forEach(function(x){ x.classList.remove("active"); });
+      document.querySelectorAll(".ticket .badge").forEach(function(b){ b.remove(); });
+      t.classList.add("active");
+      var badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "Активен";
+      t.insertBefore(badge, t.querySelector(".perforation"));
+    });
+  });
+  ["exportBtn","importBtn","bgBtn","checkUpdatesBtn"].forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener("click", function(){ el.textContent = el.textContent + " ✓"; setTimeout(function(){ el.textContent = el.textContent.replace(" ✓",""); }, 1200); });
+  });
+})();
+</script>
+</body>
+</html>

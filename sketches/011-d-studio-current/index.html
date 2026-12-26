@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>Настройки — BlatTabs</title>
+<style>
+/* ============================================================
+   011-d-studio-current — симбиоз:
+   • Токены и скелет — ТЕКУЩИЙ код (theme.css + view.html settings).
+     Палитры :root и [data-theme="dark"] скопированы из theme.css
+     дословно. Никаких новых базовых цветов.
+   • Язык — 010-d-dark-studio: наслоение --surface / --card-bg /
+     --rail-bg, 1px hairlines, HEX-отображение у пикера,
+     kbd-чипы горячих клавиш, моноширинные значения.
+     «Янтарь» 010 заменён тёплым акцентом текущего кода
+     (--ghost-bg / --ghost-ring) — только статус/активность.
+   ============================================================ */
+/* ===== Токены: theme.css :root (светлая) — дословно ===== */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --card-bg: #f5f5f5;
+  --tab-card-bg: #f5f5f5;
+  --surface-soft: #fafafa;
+  --btn-hover: #fafafa;
+  --hover: #fafafa;
+  --gbar-hover: var(--hover);
+  --rail-bg: #f4f2f0;
+  --text: #171717;
+  --text-soft: #4d4d4d;
+  --text-muted: #666666;
+  --text-faint: #808080;
+  --qs-dim: rgba(24, 18, 14, 0.15);
+  --qs-letter: var(--text);
+  --card-name: #171717;
+  --on-ink: #ffffff;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: #ebebeb;
+  --gbar-top-line: var(--line2);
+  --gbar-seam: rgba(107, 16, 32, 0.45);
+  --dashed: #b0b0b0;
+  --dashed-soft: #c8c8c8;
+  --dashed-hover: #737373;
+  --scroll-thumb: #d6d6d6;
+  --scroll-thumb-hover: #bfbfbf;
+  --ink: #171717;
+  --ink-hover: rgba(23, 23, 23, 0.88);
+  --kbd-ring: rgba(23, 23, 23, 0.08);
+  --sel-glow: rgba(23, 23, 23, 0.10);
+  --selected-ring: rgba(107, 16, 32, 0.25);
+  --selected-bg: #efe8e9;
+  --selected-check: rgba(107, 16, 32, 0.90);
+  --danger: #171717;
+  --success: #4d4d4d;
+  --drop-over: #171717;
+  --on-drop: #ffffff;
+  --ghost-bg: #fbe3b6;
+  --ghost-ring: #d99a4e;
+  --shadow-hover: 0 2px 10px rgba(0, 0, 0, 0.06);
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.15);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.10), 0 2px 2px rgba(0, 0, 0, 0.04);
+  --shadow-xl: 0 4px 16px rgba(0, 0, 0, 0.2);
+  --overlay: rgba(0, 0, 0, 0.3);
+  --card-min: 141px;
+  --card-gap: 12px;
+  --card-radius: 8px;
+  --card-header-padding: 8px 10px;
+  --card-name-size: 11.5px;
+  --card-height: 80px;
+  --card-opacity: 1;
+  --rail-left-opacity: 1;
+  --rail-right-opacity: 1;
+  --main-pad-x: 44px;
+  --rail-left-w: 220px;
+  --rail-right-w: 190px;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+/* ===== Токены: theme.css [data-theme="dark"] — дословно ===== */
+[data-theme="dark"] {
+  --bg: #1f1c1b;
+  --surface: #2a2624;
+  --card-bg: #36312d;
+  --tab-card-bg: #36312d;
+  --surface-soft: #282422;
+  --btn-hover: #38322f;
+  --hover: #38322f;
+  --gbar-hover: rgba(255, 255, 255, 0.05);
+  --rail-bg: #292523;
+  --text: #f5f2ee;
+  --text-soft: #d7d1cb;
+  --text-muted: #a8a09a;
+  --text-faint: #827c76;
+  --qs-dim: rgba(0, 0, 0, 0.25);
+  --qs-letter: var(--text);
+  --card-name: #b5ada6;
+  --on-ink: #1f1c1b;
+  --line: rgba(255, 255, 255, 0.10);
+  --line2: rgba(255, 255, 255, 0.16);
+  --gbar-top-line: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0) 100%);
+  --gbar-seam: rgba(230, 145, 160, 0.58);
+  --dashed: #6d655e;
+  --dashed-soft: #56504a;
+  --dashed-hover: #a8a09a;
+  --scroll-thumb: #4a4441;
+  --scroll-thumb-hover: #5c544f;
+  --ink: #f5f2ee;
+  --ink-hover: rgba(245, 242, 238, 0.90);
+  --kbd-ring: rgba(245, 242, 238, 0.10);
+  --sel-glow: rgba(245, 242, 238, 0.10);
+  --selected-ring: rgba(222, 120, 138, 0.30);
+  --selected-bg: #2e2325;
+  --selected-check: rgba(230, 145, 160, 0.95);
+  --danger: #f5f2ee;
+  --success: #a8a09a;
+  --drop-over: #f5f2ee;
+  --on-drop: #1f1c1b;
+  --ghost-bg: #4c3c22;
+  --ghost-ring: #d7a24d;
+  --shadow-hover: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.50);
+  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.50), 0 2px 2px rgba(0, 0, 0, 0.30);
+  --shadow-xl: 0 6px 18px rgba(0, 0, 0, 0.55);
+  --overlay: rgba(0, 0, 0, 0.55);
+  --rail-left-w: 220px;
+  --rail-right-w: 190px;
+}
+/* Производные студийные алиасы — только переиспользование токенов */
+:root { --hairline: var(--line); --hairline-2: var(--line2); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body {
+  font-family: var(--font-ui); font-size: 14px; line-height: 1.5;
+  background: var(--bg); color: var(--text);
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  padding: 12px;
+  /* Сетка-фон 010, отрисованная токеном --line (без новых цветов) */
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+::selection { background: var(--ink); color: var(--on-ink); }
+button { font-family: inherit; cursor: pointer; color: inherit; background: none; border: 0; }
+input, select { font-family: inherit; color: inherit; }
+:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+
+.btn { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 500 12.5px/1 var(--font-ui); letter-spacing: -.1px; transition: background .1s, opacity .1s; white-space: nowrap; }
+.btn-ghost { background: var(--surface); color: var(--text-soft); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+.btn-ghost:hover { background: var(--hover); color: var(--text); }
+.btn-ink { background: var(--ink); color: var(--on-ink); }
+.btn-ink:hover { opacity: .88; }
+
+/* ===== Модалка: текущий скелет (980px, radius 8px, 720px) ===== */
+#settings-modal { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; background: var(--overlay); padding: 12px; }
+#settings-modal.open { display: flex; }
+#settings-modal .modal {
+  min-width: 560px; max-width: 980px; width: min(980px, calc(100vw - 24px));
+  min-height: 480px; max-height: 720px; height: min(720px, calc(100vh - 24px));
+  padding: 26px 28px; position: relative; display: flex; flex-direction: column;
+  background: var(--surface); border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--hairline), var(--shadow-xl);
+}
+#settings-modal .modal h3 { font-size: 16px; font-weight: 600; margin-bottom: 20px; color: var(--text); }
+#settings-modal .modal-close {
+  position: absolute; top: 16px; right: 16px; width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; background: var(--surface); color: var(--text-muted);
+  box-shadow: 0 0 0 1px var(--hairline); font-size: 13px; line-height: 1;
+  transition: background .1s, color .1s;
+}
+#settings-modal .modal-close:hover { background: var(--hover); color: var(--text); }
+
+/* ===== Двухпанельный скелет: текущий grid 200px + main ===== */
+#settings-modal .settings-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px 28px; }
+/* Студийная рейка: слой --rail-bg + 1px hairline (вместо плоского фона) */
+#settings-modal .settings-nav {
+  display: flex; flex-direction: column; gap: 6px; align-self: start;
+  background: var(--rail-bg); box-shadow: inset 0 0 0 1px var(--hairline);
+  border-radius: 10px; padding: 10px;
+}
+#settings-modal .settings-nav-item {
+  position: relative; height: 34px; padding: 0 14px; border-radius: 8px;
+  background: transparent; text-align: left;
+  font: 500 13.5px/1 var(--font-ui); color: var(--text-soft);
+  transition: background .12s, color .12s;
+}
+#settings-modal .settings-nav-item:hover { background: var(--hover); }
+#settings-modal .settings-nav-item.active {
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline-2);
+  color: var(--ink); font-weight: 600;
+}
+/* Активный маркер — тёплый --ghost-ring (аналог янтаря 010), только статус */
+#settings-modal .settings-nav-item.active::before {
+  content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 58%; border-radius: 0 3px 3px 0; background: var(--ghost-ring);
+}
+#settings-modal .settings-main { min-height: 0; overflow-y: auto; padding: 2px 4px 2px 2px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+#settings-modal .settings-main::-webkit-scrollbar { width: 10px; }
+#settings-modal .settings-main::-webkit-scrollbar-track { background: transparent; }
+#settings-modal .settings-main::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border: 3px solid transparent; background-clip: padding-box; border-radius: 999px; }
+#settings-modal .settings-main::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+#settings-modal .settings-pane { display: none; }
+#settings-modal .settings-pane.active { display: block; }
+
+/* ===== Секции: студийные кластеры на --card-bg ===== */
+#settings-modal .settings-section {
+  background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--hairline);
+  border-radius: 10px; padding: 14px 16px 16px; margin-bottom: 12px;
+}
+#settings-modal .settings-section:last-child { margin-bottom: 0; }
+#settings-modal .settings-section-title {
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--text-soft); margin: 0 0 12px;
+}
+/* Строки внутри кластера — hairline-разделители (010), hover — --surface-soft */
+#settings-modal .cust-row, #settings-modal .qs-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 38px;
+  border-radius: 8px; transition: background .1s;
+}
+#settings-modal .cust-row + .cust-row, #settings-modal .qs-row + .qs-row { border-top: 1px solid var(--hairline); border-radius: 0; }
+#settings-modal .cust-row:hover, #settings-modal .qs-row:hover { background: var(--surface-soft); }
+#settings-modal .cust-lbl { flex: 0 1 280px; min-width: 0; font: 400 12.5px/1.4 var(--font-ui); color: var(--text-soft); }
+/* Свотч-точка 010 рядом с пикером */
+#settings-modal .cust-swatch { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hairline-2), 0 0 0 2px var(--surface); }
+/* HEX-отображение 010: моноширинный чип у каждого пикера */
+#settings-modal .cust-hex {
+  flex: 0 0 auto; width: 86px; height: 28px; padding: 0 8px;
+  font: 400 11.5px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .02em; text-align: center;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline-2);
+  border: 0; border-radius: 7px; color: var(--text);
+}
+#settings-modal .cust-hex:focus { outline: none; box-shadow: inset 0 0 0 1px var(--ghost-ring); }
+#settings-modal .cust-row input[type="color"] {
+  flex: 0 0 auto; width: 36px; height: 28px; padding: 2px; border: 0; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--hairline-2); background: var(--surface); cursor: pointer;
+}
+#settings-modal .cust-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+#settings-modal .cust-row input[type="color"]::-webkit-color-swatch { border: none; border-radius: 5px; }
+#settings-modal .cust-row input[type="color"]::-moz-color-swatch { border: none; border-radius: 5px; }
+/* Слайдеры: студийный трек/большой палец --ink */
+#settings-modal .cust-row input[type="range"] {
+  -webkit-appearance: none; appearance: none; flex: 1 1 auto; min-width: 120px; height: 4px;
+  border-radius: 99px; background: var(--line2); outline: none; cursor: pointer; accent-color: var(--ink);
+}
+#settings-modal .cust-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.25);
+}
+#settings-modal .cust-row input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 0; }
+#settings-modal .cust-row select {
+  flex: 0 0 190px; height: 32px; padding: 0 8px; border: 0; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--hairline); background: var(--surface); color: var(--text);
+  font: 400 12.5px/1 var(--font-ui); cursor: pointer;
+}
+/* Моноширинный числовой чип (010 .num) на текущем классе .cust-val */
+#settings-modal .cust-val {
+  flex: 0 0 auto; min-width: 56px; text-align: right; padding: 4px 8px;
+  font: 400 11.5px/1 var(--font-mono); color: var(--text);
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); border-radius: 6px;
+}
+#settings-modal .cust-reset { flex: 0 0 auto; height: 28px; font-size: 12px; }
+#settings-modal .cust-section-actions { margin-top: 10px; }
+
+/* Сегменты (тема/язык): текущий .lang-row, слой --surface над кластером */
+#settings-modal .lang-row {
+  display: inline-flex; gap: 0; padding: 3px; border-radius: 9px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+#settings-modal .lang-row .btn { height: 28px; padding: 0 14px; border-radius: 6px; box-shadow: none; }
+#settings-modal .lang-row .btn.active { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+
+/* Пресеты */
+#settings-modal .preset-save-row { display: flex; gap: 10px; margin-bottom: 12px; }
+#settings-modal .preset-save-row .btn { flex: 0 0 auto; white-space: nowrap; height: 32px; }
+#settings-modal #preset-name-input {
+  flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 12px; border: 0; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--hairline); background: var(--surface); color: var(--text);
+  font: 400 12.5px/1 var(--font-ui);
+}
+#settings-modal #preset-name-input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+#settings-modal .preset-list { display: flex; flex-direction: column; gap: 6px; }
+#settings-modal .preset-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+#settings-modal .preset-row:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+#settings-modal .preset-row.active { box-shadow: inset 0 0 0 1.5px var(--ink); }
+#settings-modal .preset-dots { display: flex; gap: 4px; flex: 0 0 auto; }
+#settings-modal .preset-dots i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hairline-2); display: block; }
+#settings-modal .preset-name { flex: 1 1 auto; min-width: 0; font: 500 12.5px/1.3 var(--font-ui); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#settings-modal .preset-badge { flex: 0 0 auto; font: 400 10px/1 var(--font-mono); background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 6px; padding: 2px 6px; }
+#settings-modal .preset-icon-btn { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; color: var(--text-soft); }
+#settings-modal .preset-icon-btn:hover { background: var(--hover); color: var(--text); }
+#settings-modal .preset-file-row { display: flex; align-items: center; gap: 10px; margin: 12px 0 6px; }
+#settings-modal #preset-status { min-height: 15px; font: 400 11.5px/1.3 var(--font-ui); color: var(--text-muted); }
+
+/* Фон */
+#settings-modal .bg-row { display: flex; gap: 10px; align-items: center; }
+#settings-modal .bg-row .btn { height: 32px; }
+#settings-modal .bg-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+#settings-modal .bg-thumb { width: 78px; height: 48px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hairline-2); position: relative; overflow: hidden; padding: 0; }
+#settings-modal .bg-thumb.active { box-shadow: 0 0 0 2px var(--ghost-ring); }
+#settings-modal .bg-thumb.t1 { background: linear-gradient(135deg, #4d4d4d, #171717 60%, #fbe3b6 130%); }
+#settings-modal .bg-thumb.t2 { background: linear-gradient(135deg, #ffffff, #ebebeb); }
+#settings-modal .bg-thumb.t3 { background: linear-gradient(135deg, #808080, #4d4d4d); }
+#settings-modal .bg-thumb.t4 { background: linear-gradient(135deg, #d99a4e, #171717 75%); }
+#settings-modal .bg-thumb.t5 { background: linear-gradient(135deg, #666666, #1f1c1b 60%); }
+[data-theme="dark"] #settings-modal .bg-thumb.t1 { background: linear-gradient(135deg, #36312d, #1f1c1b 60%, #4c3c22 130%); }
+[data-theme="dark"] #settings-modal .bg-thumb.t2 { background: linear-gradient(135deg, #f5f2ee, #d7d1cb); }
+[data-theme="dark"] #settings-modal .bg-thumb.t4 { background: linear-gradient(135deg, #d7a24d, #1f1c1b 75%); }
+#settings-modal .bg-thumb .cap { position: absolute; left: 6px; bottom: 5px; font: 400 9px/1 var(--font-mono); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+#settings-modal .bg-thumb.t2 .cap { color: #171717; text-shadow: none; }
+#settings-modal #bg-preview, #settings-modal #bg-left-preview, #settings-modal #bg-right-preview {
+  display: block; width: 100%; height: 64px; object-fit: cover;
+  border-radius: var(--card-radius); box-shadow: 0 0 0 1px var(--hairline); margin-top: 12px;
+}
+
+/* Общие: qs-строки */
+#settings-modal .qs-row { cursor: pointer; }
+#settings-modal .qs-row input { width: 16px; height: 16px; flex: 0 0 auto; cursor: pointer; accent-color: var(--ink); }
+#settings-modal .qs-lbl { display: flex; flex-direction: column; gap: 2px; }
+#settings-modal .qs-t { font-size: 13px; font-weight: 600; color: var(--text); }
+#settings-modal .qs-s { font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+
+/* Горячие клавиши: kbd-чипы 010 на текущем .hk-box/.hk-val */
+#settings-modal .hk-hint { margin: 0 0 14px; font: 12px/1.5 var(--font-ui); color: var(--text-soft); }
+#settings-modal .hk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; }
+#settings-modal .hk-row + .hk-row { border-top: 1px solid var(--hairline); border-radius: 0; }
+#settings-modal .hk-row:hover { background: var(--surface-soft); }
+#settings-modal .hk-lbl { font: 400 13px/1.3 var(--font-ui); color: var(--text); }
+#settings-modal .hk-box {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 0 0 auto; min-width: 180px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline-2); cursor: pointer;
+  transition: background .1s, box-shadow .1s;
+}
+#settings-modal .hk-box:hover { background: var(--hover); }
+#settings-modal .hk-box.hk-armed { background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); }
+#settings-modal .hk-val { font: 400 12px/1 var(--font-mono); color: var(--ink); }
+#settings-modal .hk-val.hk-empty { color: var(--text-faint); font-style: italic; }
+#settings-modal .hk-clear { border: 0; background: transparent; color: var(--text-soft); font: 14px/1 var(--font-ui); cursor: pointer; padding: 0 2px; }
+#settings-modal .hk-clear:hover { color: var(--text); }
+
+/* FAQ: слои --surface на --card-bg кластере */
+#settings-modal .faq-item { padding: 12px 14px; margin-bottom: 10px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); }
+#settings-modal .faq-item:last-child { margin-bottom: 0; }
+#settings-modal .faq-q { font-size: 13.5px; font-weight: 600; color: var(--text); margin: 0 0 4px; }
+#settings-modal .faq-a { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin: 0; }
+
+/* О программе */
+#settings-modal .about-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+#settings-modal .about-label { font: 500 13px/1 var(--font-ui); color: var(--text-soft); }
+#settings-modal .about-value { font: 500 13px/1 var(--font-mono); color: var(--text); }
+#settings-modal .about-text { font: 400 12.5px/1.6 var(--font-ui); color: var(--text-muted); margin: 0 0 14px; }
+#settings-modal .about-status { font: 400 12px/1.4 var(--font-ui); color: var(--text-muted); }
+#settings-modal .about-status.ok { color: var(--success); }
+#settings-modal .about-status.available { background: var(--ghost-bg); box-shadow: inset 0 0 0 1px var(--ghost-ring); color: var(--text); border-radius: 5px; padding: 2px 7px; }
+
+.hidden-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.reopen { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); height: 40px; padding: 0 18px; }
+.reopen.show { display: inline-flex; }
+</style>
+</head>
+<body>
+<div class="modal-overlay open" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="modal">
+    <button class="modal-close" id="settings-close" title="Закрыть" aria-label="Закрыть">✕</button>
+    <h3 id="settings-title">Настройки</h3>
+    <div class="settings-grid">
+      <nav class="settings-nav" aria-label="Разделы настроек">
+        <button class="settings-nav-item active" data-section="appearance">Внешний вид</button>
+        <button class="settings-nav-item" data-section="general">Общие</button>
+        <button class="settings-nav-item" data-section="hotkeys">Горячие клавиши</button>
+        <button class="settings-nav-item" data-section="faq">FAQ</button>
+        <button class="settings-nav-item" data-section="about">О программе</button>
+      </nav>
+      <div class="settings-main">
+
+        <!-- ============ ВНЕШНИЙ ВИД ============ -->
+        <div class="settings-pane active" id="settings-pane-appearance">
+          <section class="settings-section" id="preset-section">
+            <h4 class="settings-section-title">Пресеты</h4>
+            <div class="preset-save-row">
+              <input type="text" id="preset-name-input" placeholder="Название пресета">
+              <button class="btn btn-ghost" id="preset-save-btn">Сохранить вид</button>
+            </div>
+            <div class="preset-list" id="preset-list">
+              <div class="preset-row active" data-preset="dark">
+                <span class="preset-dots" aria-hidden="true"><i style="background:#36312d"></i><i style="background:#1f1c1b"></i><i style="background:#d7a24d"></i></span>
+                <span class="preset-name">Тёмный рабочий</span>
+                <span class="preset-badge">Активный</span>
+                <button class="preset-icon-btn" data-preset-delete aria-label="Удалить пресет">✕</button>
+              </div>
+              <div class="preset-row" data-preset="light">
+                <span class="preset-dots" aria-hidden="true"><i style="background:#ffffff"></i><i style="background:#f5f5f5"></i><i style="background:#d99a4e"></i></span>
+                <span class="preset-name">Светлый</span>
+                <button class="preset-icon-btn" data-preset-delete aria-label="Удалить пресет">✕</button>
+              </div>
+            </div>
+            <div class="preset-file-row">
+              <button class="btn btn-ghost" id="preset-export-btn">Экспорт</button>
+              <button class="btn btn-ghost" id="preset-import-btn">Импорт</button>
+              <input type="file" id="preset-file-input" accept=".json,application/json" class="hidden-input">
+            </div>
+            <div id="preset-status"></div>
+          </section>
+
+          <section class="settings-section" id="theme-section">
+            <h4 class="settings-section-title">Тема</h4>
+            <div class="lang-row" role="group" aria-label="Тема">
+              <button class="btn btn-ghost" id="theme-btn-light" data-theme-set="light" aria-pressed="false">☀ Светлая</button>
+              <button class="btn btn-ghost active" id="theme-btn-dark" data-theme-set="dark" aria-pressed="true">☾ Тёмная</button>
+            </div>
+          </section>
+
+          <section class="settings-section" id="cust-colors-section">
+            <h4 class="settings-section-title">Цвета</h4>
+            <label class="cust-row" data-color="tabs">
+              <span class="cust-lbl">Цвет вкладок</span>
+              <span class="cust-swatch" aria-hidden="true"></span>
+              <input class="cust-hex" type="text" value="#36312D" aria-label="HEX: Цвет вкладок">
+              <input type="color" id="tab-color-input" value="#36312d" aria-label="Пикер: Цвет вкладок">
+              <button class="btn btn-ghost cust-reset" data-cust-reset="tabs" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row" data-color="page">
+              <span class="cust-lbl">Фон страницы</span>
+              <span class="cust-swatch" aria-hidden="true"></span>
+              <input class="cust-hex" type="text" value="#1F1C1B" aria-label="HEX: Фон страницы">
+              <input type="color" id="cust-color-bg" value="#1f1c1b" aria-label="Пикер: Фон страницы">
+              <button class="btn btn-ghost cust-reset" data-cust-reset="page" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row" data-color="rails">
+              <span class="cust-lbl">Боковые рейки</span>
+              <span class="cust-swatch" aria-hidden="true"></span>
+              <input class="cust-hex" type="text" value="#292523" aria-label="HEX: Боковые рейки">
+              <input type="color" id="cust-color-rail" value="#292523" aria-label="Пикер: Боковые рейки">
+              <button class="btn btn-ghost cust-reset" data-cust-reset="rails" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row" data-color="text">
+              <span class="cust-lbl">Основной текст</span>
+              <span class="cust-swatch" aria-hidden="true"></span>
+              <input class="cust-hex" type="text" value="#F5F2EE" aria-label="HEX: Основной текст">
+              <input type="color" id="cust-color-text" value="#f5f2ee" aria-label="Пикер: Основной текст">
+              <button class="btn btn-ghost cust-reset" data-cust-reset="text" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row" data-color="accent">
+              <span class="cust-lbl">Акцент</span>
+              <span class="cust-swatch" aria-hidden="true"></span>
+              <input class="cust-hex" type="text" value="#D7A24D" aria-label="HEX: Акцент">
+              <input type="color" id="cust-color-ink" value="#d7a24d" aria-label="Пикер: Акцент">
+              <button class="btn btn-ghost cust-reset" data-cust-reset="accent" style="display:none;">Сбросить</button>
+            </label>
+            <div class="cust-section-actions">
+              <button class="btn btn-ghost" id="cust-colors-reset-all" style="display:none;">Сбросить всё</button>
+            </div>
+          </section>
+
+          <section class="settings-section" id="cust-geo-section">
+            <h4 class="settings-section-title">Размер и форма</h4>
+            <label class="cust-row">
+              <span class="cust-lbl">Скругление карточек</span>
+              <input type="range" id="cust-geo-radius" min="0" max="24" step="1" value="12" data-unit="px">
+              <span class="cust-val" id="cust-geo-radius-val">12 px</span>
+              <button class="btn btn-ghost cust-reset" data-cust-reset="radius" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row">
+              <span class="cust-lbl">Зазор между карточками</span>
+              <input type="range" id="cust-geo-gap" min="4" max="32" step="1" value="16" data-unit="px">
+              <span class="cust-val" id="cust-geo-gap-val">16 px</span>
+              <button class="btn btn-ghost cust-reset" data-cust-reset="gap" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row">
+              <span class="cust-lbl">Высота карточки</span>
+              <input type="range" id="cust-geo-cardheight" min="60" max="140" step="2" value="120" data-unit="px">
+              <span class="cust-val" id="cust-geo-cardheight-val">120 px</span>
+              <button class="btn btn-ghost cust-reset" data-cust-reset="cardheight" style="display:none;">Сбросить</button>
+            </label>
+            <label class="cust-row">
+              <span class="cust-lbl">Прозрачность вкладок</span>
+              <input type="range" id="cust-card-opacity" min="30" max="100" step="5" value="85" data-unit="%">
+              <span class="cust-val" id="cust-card-opacity-val">85 %</span>
+              <button class="btn btn-ghost cust-reset" data-cust-reset="cardopacity" style="display:none;">Сбросить</button>
+            </label>
+          </section>
+
+          <section class="settings-section" id="cust-font-section">
+            <h4 class="settings-section-title">Шрифт</h4>
+            <label class="cust-row">
+              <span class="cust-lbl">Семейство интерфейса</span>
+              <select id="cust-font">
+                <option value="default" selected>Стандартный</option>
+                <option value="serif">Классический (serif)</option>
+                <option value="mono">Моноширинный (mono)</option>
+              </select>
+            </label>
+            <label class="cust-row">
+              <span class="cust-lbl">Моноширинный шрифт</span>
+              <select id="cust-font-mono">
+                <option value="default" selected>Стандартный</option>
+                <option value="consolas">Consolas</option>
+                <option value="courier">Courier New</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="settings-section" id="bg-section">
+            <h4 class="settings-section-title">Фон</h4>
+            <div class="bg-row">
+              <button class="btn btn-ghost" id="bg-file-btn" title="Выбрать картинку для фона">Выбрать картинку</button>
+              <button class="btn btn-ghost" id="bg-clear-btn" style="display:none;">Убрать</button>
+            </div>
+            <div class="bg-strip" role="group" aria-label="Готовые фоны">
+              <button type="button" class="bg-thumb t1 active" aria-label="Фон: Тёмный"><span class="cap">dark</span></button>
+              <button type="button" class="bg-thumb t2" aria-label="Фон: Светлый"><span class="cap">light</span></button>
+              <button type="button" class="bg-thumb t3" aria-label="Фон: Графит"><span class="cap">graphite</span></button>
+              <button type="button" class="bg-thumb t4" aria-label="Фон: Янтарь"><span class="cap">amber</span></button>
+              <button type="button" class="bg-thumb t5" aria-label="Фон: Сланцевый"><span class="cap">slate</span></button>
+            </div>
+            <img id="bg-preview" style="display:none;" alt="Превью фона">
+          </section>
+
+          <section class="settings-section" id="bg-left-section">
+            <h4 class="settings-section-title">Фон левой рейки</h4>
+            <div class="bg-row">
+              <button class="btn btn-ghost" id="bg-left-file-btn" title="Выбрать картинку для фона левой рейки">Выбрать картинку</button>
+              <button class="btn btn-ghost" id="bg-left-clear-btn" style="display:none;">Убрать</button>
+            </div>
+            <img id="bg-left-preview" style="display:none;" alt="Превью фона левой рейки">
+          </section>
+
+          <section class="settings-section" id="bg-right-section">
+            <h4 class="settings-section-title">Фон правой рейки</h4>
+            <div class="bg-row">
+              <button class="btn btn-ghost" id="bg-right-file-btn" title="Выбрать картинку для фона правой рейки">Выбрать картинку</button>
+              <button class="btn btn-ghost" id="bg-right-clear-btn" style="display:none;">Убрать</button>
+            </div>
+            <img id="bg-right-preview" style="display:none;" alt="Превью фона правой рейки">
+          </section>
+        </div>
+
+        <!-- ============ ОБЩИЕ ============ -->
+        <div class="settings-pane" id="settings-pane-general">
+          <section class="settings-section" id="lang-section">
+            <h4 class="settings-section-title">Язык</h4>
+            <div class="lang-row" role="group" aria-label="Язык">
+              <button class="btn btn-ghost active" id="lang-btn-ru" aria-pressed="true">Русский</button>
+              <button class="btn btn-ghost" id="lang-btn-en" aria-pressed="false">English</button>
+            </div>
+          </section>
+          <section class="settings-section" id="qs-section">
+            <h4 class="settings-section-title">Поиск</h4>
+            <label class="qs-row">
+              <input type="checkbox" id="qs-toggle" checked>
+              <span class="qs-lbl"><span class="qs-t">Быстрый поиск</span><span class="qs-s">Печатайте буквы — поиск начнётся сразу, без клика по строке</span></span>
+            </label>
+            <label class="qs-row">
+              <input type="checkbox" id="sf-toggle">
+              <span class="qs-lbl"><span class="qs-t">Автофокус в поиск</span><span class="qs-s">После «+» или Ctrl+T курсор сразу встанет в строку поиска — можно печатать</span></span>
+            </label>
+          </section>
+        </div>
+
+        <!-- ============ ГОРЯЧИЕ КЛАВИШИ ============ -->
+        <div class="settings-pane" id="settings-pane-hotkeys">
+          <section class="settings-section" id="hk-section">
+            <h4 class="settings-section-title">Горячие клавиши</h4>
+            <p class="hk-hint">Нажмите на комбинацию и нажмите нужные клавиши. Esc — отменить ввод.</p>
+            <div class="hk-row"><span class="hk-lbl">Далее (вниз)</span><div class="hk-box" data-action="next" data-key="ArrowDown" role="button" tabindex="0" aria-label="Далее (вниз)"><span class="hk-val">↓</span><button class="hk-clear" style="display:none;" aria-label="Сбросить">×</button></div></div>
+            <div class="hk-row"><span class="hk-lbl">Назад (вверх)</span><div class="hk-box" data-action="prev" data-key="ArrowUp" role="button" tabindex="0" aria-label="Назад (вверх)"><span class="hk-val">↑</span><button class="hk-clear" style="display:none;" aria-label="Сбросить">×</button></div></div>
+            <div class="hk-row"><span class="hk-lbl">Открыть вкладку</span><div class="hk-box" data-action="open" data-key="Enter" role="button" tabindex="0" aria-label="Открыть вкладку"><span class="hk-val">Enter</span><button class="hk-clear" style="display:none;" aria-label="Сбросить">×</button></div></div>
+            <div class="hk-row"><span class="hk-lbl">Удалить вкладку</span><div class="hk-box" data-action="delete" data-key="Delete" role="button" tabindex="0" aria-label="Удалить вкладку"><span class="hk-val">Delete</span><button class="hk-clear" style="display:none;" aria-label="Сбросить">×</button></div></div>
+            <div class="hk-row"><span class="hk-lbl">Фокус на поиске</span><div class="hk-box" data-action="search" data-key="" role="button" tabindex="0" aria-label="Фокус на поиске"><span class="hk-val hk-empty">не задано</span><button class="hk-clear" style="display:none;" aria-label="Сбросить">×</button></div></div>
+          </section>
+        </div>
+
+        <!-- ============ FAQ ============ -->
+        <div class="settings-pane" id="settings-pane-faq">
+          <section class="settings-section">
+            <h4 class="settings-section-title">Частые вопросы</h4>
+            <div class="faq-item">
+              <p class="faq-q">Как сохранить набор вкладок как пресет?</p>
+              <p class="faq-a">Откройте «Внешний вид», задайте цвета, размеры и шрифт, введите название в поле «Пресеты» и нажмите «Сохранить вид». Пресет появится в списке и будет доступен для быстрого переключения.</p>
+            </div>
+            <div class="faq-item">
+              <p class="faq-q">Как экспортировать и импортировать настройки?</p>
+              <p class="faq-a">Кнопка «Экспорт» сохраняет все настройки в JSON-файл, а «Импорт» загружает ранее сохранённый файл и применяет его. Экспортируйте пресет перед сменой браузера или профиля.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- ============ О ПРОГРАММЕ ============ -->
+        <div class="settings-pane" id="settings-pane-about">
+          <section class="settings-section">
+            <h4 class="settings-section-title">О программе</h4>
+            <div class="about-row">
+              <span class="about-label">Версия</span>
+              <span class="about-value" id="about-version">2.7.1</span>
+            </div>
+            <p class="about-text">BlatTabs не имеет автообновлений: обновляйте вручную через страницу Releases на GitHub — скачайте свежий zip и подставьте расширение (Load unpacked). Данные привязаны к ID расширения и переживают обновление.</p>
+            <div class="about-row">
+              <button class="btn btn-ghost" id="check-update-btn">Проверить обновления</button>
+              <span class="about-status" id="about-status"></span>
+            </div>
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<button class="btn btn-ink reopen" id="reopenBtn">Открыть настройки</button>
+<input class="hidden-input" type="file" id="bg-file-input" accept="image/*" aria-label="Загрузить фон">
+<input class="hidden-input" type="file" id="bg-left-file-input" accept="image/*" aria-label="Загрузить фон левой рейки">
+<input class="hidden-input" type="file" id="bg-right-file-input" accept="image/*" aria-label="Загрузить фон правой рейки">
+
+<script>
+(function(){
+  "use strict";
+  var root = document.documentElement;
+
+  /* Навигация: ровно одна активная панель */
+  var navBtns = Array.prototype.slice.call(document.querySelectorAll('.settings-nav-item'));
+  function showPane(section){
+    navBtns.forEach(function(b){
+      var on = b.dataset.section === section;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    document.querySelectorAll('.settings-pane').forEach(function(p){
+      p.classList.toggle('active', p.id === 'settings-pane-' + section);
+    });
+  }
+  navBtns.forEach(function(b){ b.addEventListener('click', function(){ showPane(b.dataset.section); }); });
+
+  /* Цвета: палитры — значения текущих токенов theme.css */
+  var PALETTES = {
+    dark:  { tabs:'#36312d', page:'#1f1c1b', rails:'#292523', text:'#f5f2ee', accent:'#d7a24d' },
+    light: { tabs:'#f5f5f5', page:'#ffffff', rails:'#f4f2f0', text:'#171717', accent:'#d99a4e' }
+  };
+  var DEFAULTS = { dark: PALETTES.dark, light: PALETTES.light };
+  function paintRow(row, hex){
+    var sw = row.querySelector('.cust-swatch');
+    var hexIn = row.querySelector('.cust-hex');
+    var picker = row.querySelector('input[type="color"]');
+    var reset = row.querySelector('.cust-reset');
+    if (sw) sw.style.background = hex;
+    if (hexIn) hexIn.value = hex.toUpperCase();
+    if (picker) picker.value = hex.toLowerCase();
+    if (reset && root.dataset.theme) {
+      var base = (DEFAULTS[root.dataset.theme] || {})[row.dataset.color];
+      reset.style.display = (base && base.toLowerCase() !== hex.toLowerCase()) ? '' : 'none';
+    }
+  }
+  function applyPalette(name){
+    document.querySelectorAll('#cust-colors-section .cust-row').forEach(function(row){
+      var v = (PALETTES[name] || {})[row.dataset.color];
+      if (v) paintRow(row, v);
+    });
+    document.querySelectorAll('.preset-row').forEach(function(r){
+      r.classList.toggle('active', r.dataset.preset === name);
+      var badge = r.querySelector('.preset-badge');
+      if (badge) badge.style.display = r.dataset.preset === name ? '' : 'none';
+    });
+  }
+  function setTheme(name){
+    root.dataset.theme = name;
+    document.querySelectorAll('[data-theme-set]').forEach(function(b){
+      var on = b.dataset.themeSet === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    applyPalette(name);
+  }
+  document.querySelectorAll('[data-theme-set]').forEach(function(b){
+    b.addEventListener('click', function(){ setTheme(b.dataset.themeSet); });
+  });
+  document.querySelectorAll('#cust-colors-section .cust-row').forEach(function(row){
+    var picker = row.querySelector('input[type="color"]');
+    var hexIn = row.querySelector('.cust-hex');
+    if (picker) picker.addEventListener('input', function(){ paintRow(row, picker.value); });
+    if (hexIn) hexIn.addEventListener('change', function(){
+      var v = hexIn.value.trim();
+      if (/^#?[0-9a-fA-F]{6}$/.test(v)) paintRow(row, v.charAt(0) === '#' ? v : '#' + v);
+      else paintRow(row, picker.value);
+    });
+    var reset = row.querySelector('.cust-reset');
+    if (reset) reset.addEventListener('click', function(e){
+      e.preventDefault();
+      var base = (DEFAULTS[root.dataset.theme] || {})[row.dataset.color];
+      if (base) paintRow(row, base);
+    });
+  });
+  var resetAll = document.getElementById('cust-colors-reset-all');
+  if (resetAll) resetAll.addEventListener('click', function(){ applyPalette(root.dataset.theme || 'dark'); });
+
+  /* Слайдеры -> моноширинный чип */
+  document.querySelectorAll('input[type="range"]').forEach(function(s){
+    var val = document.getElementById(s.id + '-val');
+    function upd(){ if (val) val.textContent = s.value + ' ' + (s.dataset.unit || ''); }
+    s.addEventListener('input', upd); upd();
+  });
+
+  /* Пресеты */
+  var presetStatus = document.getElementById('preset-status');
+  function showPresetStatus(msg){ presetStatus.textContent = msg; }
+  document.querySelectorAll('.preset-row').forEach(function(r){
+    r.addEventListener('click', function(e){
+      if (e.target.closest('[data-preset-delete]')) return;
+      if (r.dataset.preset === 'dark' || r.dataset.preset === 'light') setTheme(r.dataset.preset);
+      else { document.querySelectorAll('.preset-row').forEach(function(x){ x.classList.remove('active'); }); r.classList.add('active'); }
+    });
+  });
+  document.querySelectorAll('[data-preset-delete]').forEach(function(btn){
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      var row = btn.closest('.preset-row');
+      if (row) row.remove();
+    });
+  });
+  document.getElementById('preset-save-btn').addEventListener('click', function(){
+    var input = document.getElementById('preset-name-input');
+    var name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    var row = document.createElement('div');
+    row.className = 'preset-row active';
+    var nameEl = document.createElement('span'); nameEl.className = 'preset-name'; nameEl.textContent = name;
+    var badge = document.createElement('span'); badge.className = 'preset-badge'; badge.textContent = 'Активный';
+    row.appendChild(nameEl); row.appendChild(badge);
+    document.querySelectorAll('.preset-row').forEach(function(x){ x.classList.remove('active'); });
+    document.getElementById('preset-list').appendChild(row);
+    input.value = '';
+    showPresetStatus('Сохранён пресет «' + name + '».');
+  });
+  document.getElementById('preset-export-btn').addEventListener('click', function(){
+    showPresetStatus('Экспорт: настройки подготовлены к скачиванию (JSON).');
+  });
+  document.getElementById('preset-import-btn').addEventListener('click', function(){
+    document.getElementById('preset-file-input').click();
+  });
+  document.getElementById('preset-file-input').addEventListener('change', function(e){
+    var f = e.target.files && e.target.files[0];
+    if (f) showPresetStatus('Импортирован файл: ' + f.name + '.');
+  });
+
+  /* Шрифт */
+  document.getElementById('cust-font').addEventListener('change', function(e){
+    root.style.fontFamily = e.target.value === 'serif' ? 'Georgia, serif'
+      : e.target.value === 'mono' ? 'ui-monospace, Consolas, monospace' : '';
+  });
+  document.getElementById('cust-font-mono').addEventListener('change', function(e){
+    root.style.setProperty('--font-mono', e.target.value === 'consolas' ? "'Cascadia Mono', Consolas, monospace"
+      : e.target.value === 'courier' ? "'Courier New', Consolas, monospace" : "ui-monospace, 'Cascadia Mono', Consolas, monospace");
+  });
+
+  /* Фон: плитки + загрузка */
+  document.querySelectorAll('.bg-thumb').forEach(function(t){
+    t.addEventListener('click', function(){
+      document.querySelectorAll('.bg-thumb').forEach(function(x){ x.classList.remove('active'); });
+      t.classList.add('active');
+    });
+  });
+  function wireBg(btnId, clearId, inputId, previewId){
+    var btn = document.getElementById(btnId), input = document.getElementById(inputId),
+        preview = document.getElementById(previewId), clear = document.getElementById(clearId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', function(){ input.click(); });
+    input.addEventListener('change', function(){
+      var f = input.files && input.files[0];
+      if (f && preview) { preview.src = URL.createObjectURL(f); preview.style.display = 'block'; }
+      if (clear) clear.style.display = '';
+    });
+    if (clear) clear.addEventListener('click', function(){
+      if (preview) { preview.removeAttribute('src'); preview.style.display = 'none'; }
+      clear.style.display = 'none';
+    });
+  }
+  wireBg('bg-file-btn', 'bg-clear-btn', 'bg-file-input', 'bg-preview');
+  wireBg('bg-left-file-btn', 'bg-left-clear-btn', 'bg-left-file-input', 'bg-left-preview');
+  wireBg('bg-right-file-btn', 'bg-right-clear-btn', 'bg-right-file-input', 'bg-right-preview');
+
+  /* Язык */
+  ['lang-btn-ru', 'lang-btn-en'].forEach(function(id){
+    document.getElementById(id).addEventListener('click', function(){
+      document.querySelectorAll('#lang-section .btn').forEach(function(b){
+        var on = b.id === id; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
+  });
+
+  /* Горячие клавиши: kbd-чипы с захватом */
+  var KEY_LABELS = { ArrowDown:'↓', ArrowUp:'↑', ArrowLeft:'←', ArrowRight:'→', Enter:'Enter', Delete:'Delete', Backspace:'Backspace', Escape:'Esc', ' ':'Space', Tab:'Tab', Home:'Home', End:'End', PageUp:'PgUp', PageDown:'PgDn' };
+  var listening = null, previous = '';
+  function renderKey(box){
+    var val = box.querySelector('.hk-val');
+    var clr = box.querySelector('.hk-clear');
+    var k = box.dataset.key || '';
+    val.textContent = k ? (KEY_LABELS[k] || k.replace(/^Key/, '').replace(/^Digit/, '')) : 'не задано';
+    val.classList.toggle('hk-empty', !k);
+    if (clr) clr.style.display = k ? '' : 'none';
+  }
+  function stopListening(restore){
+    if (!listening) return;
+    if (restore) listening.dataset.key = previous;
+    listening.classList.remove('hk-armed');
+    renderKey(listening);
+    document.removeEventListener('keydown', captureKey, true);
+    listening = null;
+  }
+  function captureKey(e){
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { stopListening(true); return; }
+    if (!listening) return;
+    listening.dataset.key = e.key;
+    stopListening(false);
+  }
+  document.querySelectorAll('.hk-box').forEach(function(box){
+    renderKey(box);
+    box.addEventListener('click', function(e){
+      if (e.target.closest('.hk-clear')) return;
+      if (listening) stopListening(true);
+      previous = box.dataset.key || '';
+      listening = box;
+      box.classList.add('hk-armed');
+      box.querySelector('.hk-val').textContent = 'Нажмите клавишу…';
+      document.addEventListener('keydown', captureKey, true);
+    });
+    box.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.click(); }
+    });
+    var clr = box.querySelector('.hk-clear');
+    if (clr) clr.addEventListener('click', function(e){
+      e.stopPropagation();
+      box.dataset.key = '';
+      renderKey(box);
+    });
+  });
+
+  /* О программе */
+  document.getElementById('check-update-btn').addEventListener('click', function(){
+    var s = document.getElementById('about-status');
+    s.textContent = 'Вы используете актуальную версию 2.7.1.';
+    s.classList.add('ok');
+  });
+
+  /* Закрытие / повторное открытие */
+  var modal = document.getElementById('settings-modal');
+  document.getElementById('settings-close').addEventListener('click', function(){
+    modal.classList.remove('open');
+    document.getElementById('reopenBtn').classList.add('show');
+  });
+  document.getElementById('reopenBtn').addEventListener('click', function(){
+    modal.classList.add('open');
+    document.getElementById('reopenBtn').classList.remove('show');
+  });
+
+  /* Начальное состояние: тёмная тема — основная (как в 010) */
+  applyPalette(root.dataset.theme || 'dark');
+})();
+</script>
+</body>
+</html>

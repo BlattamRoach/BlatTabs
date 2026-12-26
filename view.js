@@ -950,7 +950,12 @@ if (editConfirm) editConfirm.addEventListener('click', () => {
   const comment = editCommentInput.value.trim();
   if (url) {
     let urlOk = false;
-    try { const pu = new URL(url); urlOk = pu.protocol === 'http:' || pu.protocol === 'https:'; } catch (_) {}
+    try {
+      const pu = new URL(url);
+      // http(s) + единственное исключение: BlatDoro app.html (открывается вкладкой)
+      urlOk = pu.protocol === 'http:' || pu.protocol === 'https:' ||
+        (pu.protocol === 'chrome-extension:' && pu.host === 'gpmoclkbpbambeddnlfbbllmdfejajdc' && pu.pathname === '/app.html');
+    } catch (_) {}
     if (!urlOk) return; // не-http(s) адрес — не шлём и модалку не закрываем
   }
   if (!name && !url && !comment) return; // пустая форма — не сохраняем
@@ -1013,6 +1018,46 @@ function closeSettingsModal() {
   settingsModal.classList.remove('open');
   setModalOpen(null);
 }
+
+// Скриншот внешнего вида: кадр без имён вкладок и групп (класс .shot-mask —
+// visibility:hidden, геометрия сохраняется) через chrome.tabs.captureVisibleTab;
+// кадр скачивается как blatttabs-appearance.png. Нужна host-permission <all_urls>
+// (captureVisibleTab без неё/без activeTab отдаёт lastError; activeTab по клику
+// внутри страницы не выдаётся — проверено в реальном Chromium).
+let shotInProgress = false;
+function takeAppearanceScreenshot() {
+  if (shotInProgress) return;
+  closeSettingsModal();
+  if (!chrome.tabs || typeof chrome.tabs.captureVisibleTab !== 'function') return;
+  shotInProgress = true;
+  setTimeout(() => {
+    document.body.classList.add('shot-mask');
+    // Два кадра отрисовки ДО захвата: captureVisibleTab снимает последний
+    // представленный кадр — вызов в том же тике, что добавление класса,
+    // в реальном Chrome успевал снять кадр ещё с видимыми именами.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      try {
+        chrome.tabs.captureVisibleTab(null, { format: 'png' }, (dataUrl) => {
+          document.body.classList.remove('shot-mask');
+          shotInProgress = false;
+          if (chrome.runtime && chrome.runtime.lastError) return;
+          if (typeof dataUrl !== 'string' || !dataUrl) return;
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = 'blatttabs-appearance.png';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+      } catch (e) {
+        document.body.classList.remove('shot-mask');
+        shotInProgress = false;
+      }
+    }));
+  }, 60);
+}
+const appearanceShotBtn = document.getElementById('appearance-shot-btn');
+if (appearanceShotBtn) appearanceShotBtn.addEventListener('click', takeAppearanceScreenshot);
 
 if (settingsBtn) settingsBtn.addEventListener('click', openSettingsModal);
 if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', closeSettingsModal);
@@ -1109,6 +1154,13 @@ function renderPresetList() {
         badge.textContent = t('preset_active');
         row.appendChild(badge);
       }
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'btn btn-ghost preset-rename preset-icon-btn';
+      renameBtn.textContent = '✎';
+      renameBtn.title = t('preset_rename');
+      renameBtn.setAttribute('aria-label', t('preset_rename'));
+      renameBtn.addEventListener('click', () => startPresetRename(p.id, name));
+      row.appendChild(renameBtn);
       const applyBtn = document.createElement('button');
       applyBtn.className = 'btn btn-ghost preset-apply preset-icon-btn';
       applyBtn.textContent = '✓';
@@ -1132,6 +1184,53 @@ function renderPresetList() {
       row.appendChild(delBtn);
       list.appendChild(row);
     });
+  });
+}
+
+// ✎ — инлайн-ренейм пресета: <input> на месте .preset-name. Enter/blur —
+// сохранить (пустое имя или дубль case-insensitive другого пресета — отмена),
+// Escape — отмена. Пишется только поле name в blattam-presets; запись
+// в storage → onChanged перерисовывает список.
+function startPresetRename(id, nameEl) {
+  if (document.querySelector('.preset-rename-input')) return;
+  if (!nameEl || !nameEl.isConnected) return;
+  chrome.storage.local.get(['blattam-presets'], (r) => {
+    const presets = r['blattam-presets'] || [];
+    const p = presets.find((x) => x.id === id);
+    if (!p || !nameEl.isConnected) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'preset-rename-input';
+    input.value = p.name || nameEl.textContent;
+    input.autocomplete = 'off';
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let finished = false;
+    const finish = (save) => {
+      if (finished) return;
+      finished = true;
+      if (!save) { renderPresetList(); return; }
+      const newName = input.value.trim();
+      if (!newName) { renderPresetList(); return; }
+      chrome.storage.local.get(['blattam-presets'], (r2) => {
+        const fresh = r2['blattam-presets'] || [];
+        const target = fresh.find((x) => x.id === id);
+        if (!target) { renderPresetList(); return; }
+        const dup = fresh.some((x) => x.id !== id && x.name && x.name.trim().toLowerCase() === newName.toLowerCase());
+        if (dup) { renderPresetList(); return; }
+        if (newName === target.name) { renderPresetList(); return; }
+        target.name = newName;
+        chrome.storage.local.set({ 'blattam-presets': fresh }, () => renderPresetList());
+      });
+    };
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
   });
 }
 
@@ -5302,19 +5401,26 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 // === Экспорт / Импорт (с пространствами и группами) ===
 
 document.getElementById('export-btn').addEventListener('click', () => {
-  const data = {
-    'blatt-tabs': true,
-    version: chrome.runtime.getManifest().version,
-    exported: new Date().toISOString(),
-    spaces: allSpaces,
-    groups: allGroups,
-    tabs: allTabs
-  };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  a_click(url, `blatt-tabs-backup-${new Date().toISOString().slice(0, 10)}.json`);
-  // Ревокаем отложенно: скачивание ещё читает blob-URL (синхронный revoke мог оборвать его)
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  chrome.storage.local.get(['blattam-trash', 'blattam-presets'], (r) => {
+    const data = {
+      'blatt-tabs': true,
+      type: 'backup',
+      backupVersion: 1,
+      version: chrome.runtime.getManifest().version,
+      exported: new Date().toISOString(),
+      spaces: allSpaces,
+      groups: allGroups,
+      tabs: allTabs,
+      trash: Array.isArray(r['blattam-trash']) ? r['blattam-trash'] : [],
+      presets: (Array.isArray(r['blattam-presets']) ? r['blattam-presets'] : [])
+        .filter((pp) => pp && typeof pp === 'object' && pp.data && typeof pp.data === 'object')
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    a_click(url, `blatt-tabs-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    // Ревокаем отложенно: скачивание ещё читает blob-URL (синхронный revoke мог оборвать его)
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 });
 
 function a_click(url, download) {
@@ -5354,6 +5460,71 @@ function validateImportTabs(fileTabs) {
   return { ok: true, tabs: fileTabs };
 }
 
+// === Единый бэкап: корзина + пресеты в импорте/экспорте ===
+// Корзина: только записи с url && name; deletedAt — число и isFinite, иначе Date.now()
+function normalizeImportTrash(fileTrash) {
+  const now = Date.now();
+  return (Array.isArray(fileTrash) ? fileTrash : [])
+    .filter((rec) => rec && rec.url && rec.name)
+    .map((rec) => {
+      const out = Object.assign({}, rec);
+      out.deletedAt = (typeof rec.deletedAt === 'number' && isFinite(rec.deletedAt)) ? rec.deletedAt : now;
+      return out;
+    });
+}
+// Слияние корзины: дедуп по trashKey против существующих (и внутри файла)
+function mergeImportTrash(existingTrash, fileTrash) {
+  const merged = Array.isArray(existingTrash) ? existingTrash.slice() : [];
+  const seen = new Set(merged.map(trashKey));
+  for (const rec of normalizeImportTrash(fileTrash)) {
+    const k = trashKey(rec);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    merged.push(rec);
+  }
+  return merged;
+}
+// Слияние пресетов: невалидные (validatePresetData) пропуск; id, уже
+// существующий, — пропуск без перезаписи; без id — genId('p')
+function mergeImportedPresets(existingPresets, filePresets) {
+  const presets = Array.isArray(existingPresets) ? existingPresets.slice() : [];
+  const usedIds = new Set(presets.map((pp) => pp && pp.id).filter(Boolean));
+  for (const entry of Array.isArray(filePresets) ? filePresets : []) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const clean = validatePresetData(entry.data);
+    if (!clean) continue;
+    if (typeof entry.id === 'string' && entry.id && usedIds.has(entry.id)) continue;
+    const id = (typeof entry.id === 'string' && entry.id) ? entry.id : genId('p');
+    usedIds.add(id);
+    presets.push({
+      id: id,
+      name: presetFileName(entry.name, presets.length + 1),
+      createdAt: (typeof entry.createdAt === 'number' && isFinite(entry.createdAt)) ? entry.createdAt : Date.now(),
+      data: clean
+    });
+  }
+  return presets;
+}
+// Замена пресетов: валидированные записи целиком (id || genId, имя, createdAt)
+function buildReplacedPresets(filePresets) {
+  const presets = [];
+  const usedIds = new Set();
+  for (const entry of Array.isArray(filePresets) ? filePresets : []) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const clean = validatePresetData(entry.data);
+    if (!clean) continue;
+    const id = (typeof entry.id === 'string' && entry.id && !usedIds.has(entry.id)) ? entry.id : genId('p');
+    usedIds.add(id);
+    presets.push({
+      id: id,
+      name: presetFileName(entry.name, presets.length + 1),
+      createdAt: (typeof entry.createdAt === 'number' && isFinite(entry.createdAt)) ? entry.createdAt : Date.now(),
+      data: clean
+    });
+  }
+  return presets;
+}
+
 document.getElementById('import-btn').addEventListener('click', () => {
   document.getElementById('import-input').click();
 });
@@ -5366,6 +5537,16 @@ document.getElementById('import-input').addEventListener('change', (e) => {
   reader.onload = (event) => {
     try {
       const data = JSON.parse(event.target.result);
+
+      // preset-only файл: только пресеты, tabs/spaces/groups/trash не трогаем, confirm не спрашивать
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.type === 'preset') {
+        if (Array.isArray(data.presets)) {
+          chrome.storage.local.get(['blattam-presets'], (r) => {
+            chrome.storage.local.set({ 'blattam-presets': mergeImportedPresets(r['blattam-presets'], data.presets) });
+          });
+        }
+        return;
+      }
 
       if (!data.tabs || !Array.isArray(data.tabs)) {
         alert(t('import_bad_format'));
@@ -5383,6 +5564,10 @@ document.getElementById('import-input').addEventListener('change', (e) => {
       // name ≤ 200, comment ≤ 1000, ≤ 5000 вкладок — общий хелпер
       const validation = validateImportTabs(fileTabs);
       if (!validation.ok) { alert(t(validation.error)); return; }
+      if (Array.isArray(data.trash)) {
+        const trashValidation = validateImportTabs(data.trash);
+        if (!trashValidation.ok) { alert(t(trashValidation.error)); return; }
+      }
 
       if (fileSpaces === null && (Array.isArray(data.folders) || fileTabs.some(t => t && t.folderId != null))) {
         fileSpaces = [];
@@ -5456,11 +5641,32 @@ document.getElementById('import-input').addEventListener('change', (e) => {
         allTabs.push(t);
       });
 
-      chrome.storage.local.set({ 'blattam-tabs': allTabs });
-      chrome.storage.sync.set({
-        'blattam-spaces': allSpaces,
-        'blattam-groups': allGroups
-      });
+      if (Array.isArray(data.trash) || Array.isArray(data.presets)) {
+        const wanted = [];
+        if (Array.isArray(data.trash)) wanted.push('blattam-trash');
+        if (Array.isArray(data.presets)) wanted.push('blattam-presets');
+        chrome.storage.local.get(wanted, (r) => {
+          const localPayload = { 'blattam-tabs': allTabs };
+          if (Array.isArray(data.trash)) {
+            trashTabs = mergeImportTrash(r['blattam-trash'], data.trash);
+            localPayload['blattam-trash'] = trashTabs;
+          }
+          if (Array.isArray(data.presets)) {
+            localPayload['blattam-presets'] = mergeImportedPresets(r['blattam-presets'], data.presets);
+          }
+          chrome.storage.local.set(localPayload);
+          chrome.storage.sync.set({
+            'blattam-spaces': allSpaces,
+            'blattam-groups': allGroups
+          });
+        });
+      } else {
+        chrome.storage.local.set({ 'blattam-tabs': allTabs });
+        chrome.storage.sync.set({
+          'blattam-spaces': allSpaces,
+          'blattam-groups': allGroups
+        });
+      }
     } catch (err) {
       alert(t('import_bad_json'));
     }
@@ -5487,6 +5693,17 @@ document.getElementById('import-replace-input').addEventListener('change', (e) =
     try {
       const data = JSON.parse(event.target.result);
 
+      // preset-only файл: заменить ТОЛЬКО пресеты (confirm — как у обычной замены)
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.type === 'preset') {
+        if (!confirm(t('import_replace_confirm'))) {
+          return;
+        }
+        if (Array.isArray(data.presets)) {
+          chrome.storage.local.set({ 'blattam-presets': buildReplacedPresets(data.presets) });
+        }
+        return;
+      }
+
       if (!data.tabs || !Array.isArray(data.tabs)) {
         alert(t('import_bad_format'));
         return;
@@ -5498,6 +5715,10 @@ document.getElementById('import-replace-input').addEventListener('change', (e) =
       // comment ≤ 1000, ≤ 5000 вкладок)
       const validation = validateImportTabs(fileTabs);
       if (!validation.ok) { alert(t(validation.error)); return; }
+      if (Array.isArray(data.trash)) {
+        const trashValidation = validateImportTabs(data.trash);
+        if (!trashValidation.ok) { alert(t(trashValidation.error)); return; }
+      }
 
       if (!confirm(t('import_replace_confirm'))) {
         return;
@@ -5546,7 +5767,15 @@ document.getElementById('import-replace-input').addEventListener('change', (e) =
           return nt;
         });
 
-      chrome.storage.local.set({ 'blattam-tabs': allTabs });
+      const localPayload = { 'blattam-tabs': allTabs };
+      if (Array.isArray(data.trash)) {
+        trashTabs = normalizeImportTrash(data.trash);
+        localPayload['blattam-trash'] = trashTabs;
+      }
+      if (Array.isArray(data.presets)) {
+        localPayload['blattam-presets'] = buildReplacedPresets(data.presets);
+      }
+      chrome.storage.local.set(localPayload);
       chrome.storage.sync.set({
         'blattam-spaces': allSpaces,
         'blattam-groups': allGroups

@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Настройки — BlatTabs</title>
+<style>
+  :root{
+    --bg:#ffffff; --ink:#111111; --ink-2:#6b6b6b; --ink-3:#9a9a9a;
+    --line:#e5e5e5; --line-2:#d4d4d4; --hover:#f5f5f5; --active-bg:#f0f0f0;
+    --field:#ffffff; --thumb:#111111; --track:#e0e0e0;
+    --accent:#111111; /* ink-only accent */
+    --warm:#d9a441;   /* data value only: the "Акцент" color swatch */
+    --radius:6px;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0e0e0e; --ink:#f2f2f2; --ink-2:#a3a3a3; --ink-3:#6e6e6e;
+    --line:#262626; --line-2:#383838; --hover:#1a1a1a; --active-bg:#1e1e1e;
+    --field:#0e0e0e; --thumb:#f2f2f2; --track:#2c2c2c;
+    --accent:#f2f2f2;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:var(--sans); font-size:13px; line-height:1.45;
+    color:var(--ink); background:var(--bg);
+    display:flex; align-items:center; justify-content:center;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input,select{font:inherit; color:inherit}
+  button{cursor:pointer; background:none; border:0; padding:0}
+  :focus-visible{outline:1px solid var(--accent); outline-offset:2px}
+
+  /* ---------- Modal shell: one surface, hairlines only ---------- */
+  .modal{
+    width:920px; max-width:calc(100vw - 48px); height:620px; max-height:calc(100vh - 48px);
+    background:var(--bg); border:1px solid var(--line-2); border-radius:var(--radius);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .modal-head{
+    height:48px; flex:0 0 48px; display:flex; align-items:center; gap:12px;
+    padding:0 12px 0 16px; border-bottom:1px solid var(--line);
+  }
+  .modal-head h1{font-size:14px; font-weight:600; margin:0; letter-spacing:-.01em}
+  .modal-head .crumb{font-family:var(--mono); font-size:11px; color:var(--ink-3)}
+  .modal-head .spacer{flex:1}
+  .icon-btn{
+    width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center;
+    border-radius:4px; color:var(--ink-2); font-size:14px; line-height:1;
+  }
+  .icon-btn:hover{background:var(--hover); color:var(--ink)}
+
+  .shell{flex:1; display:flex; min-height:0}
+  /* ---------- Left nav ---------- */
+  .nav{
+    width:208px; flex:0 0 208px; border-right:1px solid var(--line);
+    padding:8px; display:flex; flex-direction:column; gap:1px; overflow:auto;
+  }
+  .nav-label{
+    font-family:var(--mono); font-size:10px; letter-spacing:.12em; text-transform:uppercase;
+    color:var(--ink-3); padding:6px 8px 4px;
+  }
+  .nav-item{
+    height:32px; display:flex; align-items:center; gap:9px; padding:0 8px;
+    border-radius:4px; text-align:left; color:var(--ink-2); font-size:13px;
+    border-left:2px solid transparent; margin-left:-2px; padding-left:10px;
+  }
+  .nav-item .ic{width:16px; flex:0 0 16px; text-align:center; font-family:var(--mono); font-size:12px; color:var(--ink-3)}
+  .nav-item:hover{background:var(--hover); color:var(--ink)}
+  .nav-item.active{background:var(--active-bg); color:var(--ink); border-left-color:var(--accent); font-weight:550}
+  .nav-item.active .ic{color:var(--ink)}
+  .nav-foot{margin-top:auto; padding:8px; border-top:1px solid var(--line); font-family:var(--mono); font-size:11px; color:var(--ink-3)}
+
+  /* ---------- Content ---------- */
+  .content{flex:1; min-width:0; overflow:auto; padding:20px 24px 28px}
+  .pane{display:none}
+  .pane.active{display:block}
+  .pane-head{margin:0 0 4px}
+  .pane-head h2{font-size:16px; font-weight:600; margin:0; letter-spacing:-.01em}
+  .pane-head p{margin:2px 0 0; color:var(--ink-2); font-size:12px}
+  section{margin-top:22px}
+  section:first-of-type{margin-top:16px}
+  h3.sec{
+    font-family:var(--mono); font-size:10px; font-weight:600; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--ink-3); margin:0 0 4px;
+  }
+  .hr{border:0; border-top:1px solid var(--line); margin:0}
+
+  /* Dense 32px rows, hairline separated */
+  .row{
+    min-height:32px; display:flex; align-items:center; gap:12px; padding:4px 0;
+    border-bottom:1px solid var(--line);
+  }
+  .row:last-child{border-bottom:0}
+  .row .lbl{font-size:13px}
+  .row .sub{font-size:12px; color:var(--ink-2)}
+  .row .grow{flex:1; min-width:0}
+  .mono{font-family:var(--mono)}
+  .val{font-family:var(--mono); font-size:12px; color:var(--ink-2); min-width:38px; text-align:right}
+  .val b{color:var(--ink); font-weight:500}
+
+  /* Buttons: flat, hairline border */
+  .btn{
+    height:28px; padding:0 10px; border:1px solid var(--line-2); border-radius:4px;
+    font-size:12px; display:inline-flex; align-items:center; gap:6px; background:var(--field);
+  }
+  .btn:hover{background:var(--hover); border-color:var(--ink-3)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:var(--bg)}
+  .btn.primary:hover{opacity:.85; border-color:var(--accent)}
+  .btn:disabled{opacity:.45; cursor:default}
+
+  input[type="text"], select{
+    height:28px; border:1px solid var(--line-2); border-radius:4px; background:var(--field);
+    padding:0 8px; font-size:13px;
+  }
+  input[type="text"]:hover, select:hover{border-color:var(--ink-3)}
+  select{font-family:var(--mono); font-size:12px; padding-right:24px}
+
+  /* Segmented = flat tabs with underline */
+  .seg{display:inline-flex; gap:0; border-bottom:1px solid var(--line)}
+  .seg button{
+    height:28px; padding:0 12px; font-size:12px; color:var(--ink-2);
+    border-bottom:2px solid transparent; margin-bottom:-1px;
+  }
+  .seg button:hover{color:var(--ink)}
+  .seg button.active{color:var(--ink); font-weight:550; border-bottom-color:var(--accent)}
+
+  /* Color rows */
+  .swatch{
+    width:14px; height:14px; flex:0 0 14px; border-radius:50%;
+    border:1px solid var(--line-2); background:var(--dot,#fff);
+  }
+  input[type="color"]{
+    width:24px; height:24px; flex:0 0 24px; padding:0; border:1px solid var(--line-2);
+    border-radius:4px; background:var(--field); cursor:pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper{padding:2px}
+  input[type="color"]::-webkit-color-swatch{border:0; border-radius:2px}
+  .hex{font-family:var(--mono); font-size:12px; color:var(--ink-2); width:64px}
+
+  /* Sliders */
+  input[type="range"]{
+    -webkit-appearance:none; appearance:none; flex:1; height:2px;
+    background:var(--track); border-radius:0; cursor:pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+    background:var(--thumb); border:2px solid var(--bg); box-shadow:0 0 0 1px var(--line-2);
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:10px; height:10px; border-radius:50%; background:var(--thumb);
+    border:2px solid var(--bg); box-shadow:0 0 0 1px var(--line-2);
+  }
+
+  /* Toggle: flat track */
+  .switch{
+    width:32px; height:18px; flex:0 0 32px; border:1px solid var(--line-2);
+    border-radius:9px; position:relative; background:var(--field); transition:background .12s;
+  }
+  .switch::after{
+    content:""; position:absolute; top:2px; left:2px; width:12px; height:12px;
+    border-radius:50%; background:var(--ink-3); transition:left .12s, background .12s;
+  }
+  .switch:hover{border-color:var(--ink-3)}
+  .switch[aria-checked="true"]{background:var(--accent); border-color:var(--accent)}
+  .switch[aria-checked="true"]::after{left:16px; background:var(--bg)}
+
+  /* Presets */
+  .preset{
+    min-height:32px; width:100%; display:flex; align-items:center; gap:10px;
+    padding:4px 8px; margin:0 -8px; border-radius:4px; text-align:left;
+  }
+  .preset:hover{background:var(--hover)}
+  .preset .idx{font-family:var(--mono); font-size:11px; color:var(--ink-3); width:14px}
+  .preset .flag{margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--ink-3)}
+  .preset.active .flag{color:var(--ink); font-weight:600}
+  .preset.active{box-shadow:inset 2px 0 0 var(--accent)}
+
+  /* Preview strip */
+  .strip{display:flex; gap:6px}
+  .strip .cell{
+    width:56px; height:32px; border:1px solid var(--line-2); border-radius:4px;
+  }
+  .strip .cell.on{box-shadow:inset 0 0 0 1px var(--accent)}
+  .strip .c1{background:linear-gradient(135deg,#111,#555)}
+  .strip .c2{background:linear-gradient(135deg,#ddd,#999)}
+  .strip .c3{background:linear-gradient(135deg,#8a8a8a,#d9d9d9)}
+  .strip .c4{background:linear-gradient(135deg,#333,#bbb)}
+
+  /* Hotkeys */
+  kbd{
+    font-family:var(--mono); font-size:12px; min-width:92px; height:28px;
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid var(--line-2); border-bottom-width:2px; border-radius:4px;
+    background:var(--field); padding:0 10px; text-align:center;
+  }
+  kbd:hover{border-color:var(--ink-3)}
+  kbd.capturing{border-color:var(--accent); color:var(--accent)}
+  .hint{color:var(--ink-2); font-size:12px; margin:0 0 8px}
+
+  /* FAQ / About */
+  .qa{padding:10px 0; border-bottom:1px solid var(--line)}
+  .qa:last-child{border-bottom:0}
+  .qa dt{font-weight:550; font-size:13px}
+  .qa dd{margin:3px 0 0; color:var(--ink-2); font-size:13px}
+  .version{font-family:var(--mono); font-size:13px}
+  .muted{color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <header class="modal-head">
+    <h1 id="modal-title">Настройки</h1>
+    <span class="crumb">BlatTabs</span>
+    <span class="spacer"></span>
+    <button class="icon-btn" type="button" aria-label="Закрыть" id="closeBtn">✕</button>
+  </header>
+
+  <div class="shell">
+    <nav class="nav" aria-label="Разделы настроек">
+      <div class="nav-label">Настройки</div>
+      <button class="nav-item active" type="button" data-pane="appearance" aria-selected="true"><span class="ic">◐</span>Внешний вид</button>
+      <button class="nav-item" type="button" data-pane="general" aria-selected="false"><span class="ic">○</span>Общие</button>
+      <button class="nav-item" type="button" data-pane="hotkeys" aria-selected="false"><span class="ic">⌨</span>Горячие клавиши</button>
+      <button class="nav-item" type="button" data-pane="faq" aria-selected="false"><span class="ic">?</span>FAQ</button>
+      <button class="nav-item" type="button" data-pane="about" aria-selected="false"><span class="ic">i</span>О программе</button>
+      <div class="nav-foot">v2.7.1</div>
+    </nav>
+
+    <main class="content">
+      <!-- ============ APPEARANCE ============ -->
+      <div class="pane active" id="pane-appearance" role="tabpanel">
+        <div class="pane-head"><h2>Внешний вид</h2><p>Тема, цвета, размер и форма карточек.</p></div>
+
+        <section aria-label="Пресеты">
+          <h3 class="sec">Пресеты</h3>
+          <div class="row">
+            <input type="text" id="presetName" placeholder="Название пресета" style="flex:1; min-width:0" aria-label="Название пресета">
+            <button class="btn primary" type="button" id="savePresetBtn">Сохранить вид</button>
+          </div>
+          <div>
+            <button class="preset active" type="button" data-preset="dark"><span class="idx">01</span>Тёмный рабочий<span class="flag">активен</span></button>
+            <button class="preset" type="button" data-preset="light"><span class="idx">02</span>Светлый<span class="flag"></span></button>
+          </div>
+          <div class="row">
+            <span class="grow"></span>
+            <button class="btn" type="button">Экспорт</button>
+            <button class="btn" type="button">Импорт</button>
+          </div>
+        </section>
+
+        <hr class="hr">
+        <section aria-label="Тема">
+          <h3 class="sec">Тема</h3>
+          <div class="row">
+            <span class="lbl">Оформление</span><span class="grow"></span>
+            <div class="seg" role="tablist" aria-label="Тема">
+              <button type="button" data-theme-set="light" class="active">Светлая</button>
+              <button type="button" data-theme-set="dark">Тёмная</button>
+            </div>
+          </div>
+        </section>
+
+        <hr class="hr">
+        <section aria-label="Цвета">
+          <h3 class="sec">Цвета</h3>
+          <div id="colors"></div>
+        </section>
+
+        <hr class="hr">
+        <section aria-label="Размер и форма">
+          <h3 class="sec">Размер и форма</h3>
+          <div id="sliders"></div>
+        </section>
+
+        <hr class="hr">
+        <section aria-label="Шрифт">
+          <h3 class="sec">Шрифт</h3>
+          <div class="row"><span class="lbl">Основной шрифт</span><span class="grow"></span>
+            <select aria-label="Основной шрифт"><option>system-ui</option><option>Segoe UI</option><option>Inter</option><option>Georgia</option></select>
+          </div>
+          <div class="row"><span class="lbl">Моноширинный шрифт</span><span class="grow"></span>
+            <select aria-label="Моноширинный шрифт"><option>ui-monospace</option><option>Consolas</option><option>Cascadia Mono</option><option>Menlo</option></select>
+          </div>
+        </section>
+
+        <hr class="hr">
+        <section aria-label="Фон">
+          <h3 class="sec">Фон</h3>
+          <div class="row">
+            <span class="lbl">Изображение фона</span><span class="grow"></span>
+            <button class="btn" type="button">Загрузить фон</button>
+          </div>
+          <div class="row">
+            <span class="lbl">Превью</span>
+            <div class="strip" aria-hidden="true">
+              <span class="cell c1 on"></span><span class="cell c2"></span><span class="cell c3"></span><span class="cell c4"></span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ GENERAL ============ -->
+      <div class="pane" id="pane-general" role="tabpanel">
+        <div class="pane-head"><h2>Общие</h2><p>Язык интерфейса и поведение поиска.</p></div>
+        <section aria-label="Язык">
+          <h3 class="sec">Язык</h3>
+          <div class="row"><span class="lbl">Язык интерфейса</span><span class="grow"></span>
+            <div class="seg" role="tablist" aria-label="Язык">
+              <button type="button" class="active">Русский</button>
+              <button type="button">English</button>
+            </div>
+          </div>
+        </section>
+        <hr class="hr">
+        <section aria-label="Поиск">
+          <h3 class="sec">Поиск</h3>
+          <div class="row">
+            <div class="grow"><div class="lbl">Быстрый поиск</div><div class="sub">Открывать поиск по клавише без мыши.</div></div>
+            <button class="switch" type="button" role="switch" aria-checked="true" aria-label="Быстрый поиск"></button>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="lbl">Автофокус в поиск</div><div class="sub">Сразу ставить курсор в поле поиска при открытии вкладки.</div></div>
+            <button class="switch" type="button" role="switch" aria-checked="false" aria-label="Автофокус в поиск"></button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ HOTKEYS ============ -->
+      <div class="pane" id="pane-hotkeys" role="tabpanel">
+        <div class="pane-head"><h2>Горячие клавиши</h2></div>
+        <p class="hint">Нажмите на поле справа и затем клавишу, чтобы назначить сочетание.</p>
+        <section aria-label="Сочетания клавиш" style="margin-top:12px">
+          <div id="hotkeys"></div>
+        </section>
+      </div>
+
+      <!-- ============ FAQ ============ -->
+      <div class="pane" id="pane-faq" role="tabpanel">
+        <div class="pane-head"><h2>FAQ</h2><p>Частые вопросы по настройкам.</p></div>
+        <section style="margin-top:12px">
+          <dl style="margin:0">
+            <div class="qa"><dt>Как сохранить текущий вид как пресет?</dt><dd>Введите название в поле «Пресеты» во вкладке «Внешний вид» и нажмите «Сохранить вид». Пресет появится в списке и будет доступен для переключения.</dd></div>
+            <div class="qa"><dt>Что делает экспорт настроек?</dt><dd>Экспорт скачивает файл с текущими настройками, а импорт загружает ранее сохранённый. Это удобно для переноса вида между профилями браузера.</dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <!-- ============ ABOUT ============ -->
+      <div class="pane" id="pane-about" role="tabpanel">
+        <div class="pane-head"><h2>О программе</h2></div>
+        <section style="margin-top:12px">
+          <div class="row"><span class="lbl">BlatTabs</span><span class="grow"></span><span class="version">2.7.1</span></div>
+          <p class="muted">Расширение для новой вкладки: быстрый поиск, сетка карточек и пресеты оформления. Настройки хранятся локально в браузере.</p>
+          <button class="btn" type="button">Проверить обновления</button>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var root = document.documentElement;
+
+  /* Nav switching: exactly one pane visible */
+  var navItems = Array.prototype.slice.call(document.querySelectorAll('.nav-item'));
+  var panes = {};
+  navItems.forEach(function(item){
+    panes[item.dataset.pane] = document.getElementById('pane-' + item.dataset.pane);
+    item.addEventListener('click', function(){
+      navItems.forEach(function(n){
+        n.classList.toggle('active', n === item);
+        n.setAttribute('aria-selected', n === item ? 'true' : 'false');
+      });
+      Object.keys(panes).forEach(function(k){ panes[k].classList.toggle('active', k === item.dataset.pane); });
+    });
+  });
+  document.getElementById('closeBtn').addEventListener('click', function(){ this.blur(); });
+
+  /* Theme: toggle data-theme on <html>, sync segmented control */
+  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-theme-set]'));
+  function setTheme(t){
+    root.setAttribute('data-theme', t);
+    themeBtns.forEach(function(b){ b.classList.toggle('active', b.dataset.themeSet === t); });
+  }
+  themeBtns.forEach(function(b){ b.addEventListener('click', function(){ setTheme(b.dataset.themeSet); }); });
+
+  /* Segmented (language): flat tabs, underline only */
+  document.querySelectorAll('.seg').forEach(function(seg){
+    if(seg.querySelector('[data-theme-set]')) return;
+    Array.prototype.slice.call(seg.querySelectorAll('button')).forEach(function(b){
+      b.addEventListener('click', function(){
+        Array.prototype.slice.call(seg.querySelectorAll('button')).forEach(function(x){ x.classList.toggle('active', x === b); });
+      });
+    });
+  });
+
+  /* Presets: single active row */
+  var presetBtns = Array.prototype.slice.call(document.querySelectorAll('.preset'));
+  presetBtns.forEach(function(p){
+    p.addEventListener('click', function(){
+      presetBtns.forEach(function(x){
+        var on = x === p;
+        x.classList.toggle('active', on);
+        x.querySelector('.flag').textContent = on ? 'активен' : '';
+      });
+    });
+  });
+  document.getElementById('savePresetBtn').addEventListener('click', function(){ document.getElementById('presetName').focus(); });
+
+  /* Colors: swatch dot + hex follow the color input */
+  var colors = [
+    {label:'Цвет вкладок', value:'#111111'},
+    {label:'Фон страницы', value:'#ffffff'},
+    {label:'Боковые рейки', value:'#f5f5f5'},
+    {label:'Основной текст', value:'#111111'},
+    {label:'Акцент', value:'#d9a441'}
+  ];
+  var colorsEl = document.getElementById('colors');
+  colors.forEach(function(c){
+    var row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span class="lbl"></span><span class="grow"></span>' +
+      '<span class="swatch" aria-hidden="true"></span>' +
+      '<span class="hex"></span>' +
+      '<input type="color" aria-label="">';
+    row.querySelector('.lbl').textContent = c.label;
+    var input = row.querySelector('input[type="color"]');
+    input.value = c.value; input.setAttribute('aria-label', c.label);
+    var dot = row.querySelector('.swatch'), hex = row.querySelector('.hex');
+    function sync(){ dot.style.setProperty('--dot', input.value); dot.style.background = input.value; hex.textContent = input.value; }
+    input.addEventListener('input', sync); sync();
+    colorsEl.appendChild(row);
+  });
+
+  /* Sliders: numeric label follows input */
+  var sliders = [
+    {label:'Скругление карточек', min:0, max:24, value:8, unit:' px'},
+    {label:'Зазор между карточками', min:4, max:48, value:16, unit:' px'},
+    {label:'Высота карточки', min:80, max:320, value:160, unit:' px'},
+    {label:'Прозрачность вкладок', min:0, max:100, value:90, unit:'%'}
+  ];
+  var slidersEl = document.getElementById('sliders');
+  sliders.forEach(function(s){
+    var row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span class="lbl"></span>' +
+      '<input type="range" aria-label="">' +
+      '<span class="val"></span>';
+    row.querySelector('.lbl').textContent = s.label;
+    var input = row.querySelector('input[type="range"]');
+    input.min = s.min; input.max = s.max; input.value = s.value;
+    input.setAttribute('aria-label', s.label);
+    var val = row.querySelector('.val');
+    function sync(){ val.innerHTML = '<b>' + input.value + '</b>' + s.unit; }
+    input.addEventListener('input', sync); sync();
+    slidersEl.appendChild(row);
+  });
+
+  /* Toggles */
+  Array.prototype.slice.call(document.querySelectorAll('.switch')).forEach(function(sw){
+    sw.addEventListener('click', function(){
+      sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    });
+  });
+
+  /* Hotkeys: click -> capture, first key press sets it */
+  var hotkeys = [
+    {label:'Далее', key:'↓'},
+    {label:'Назад', key:'↑'},
+    {label:'Открыть вкладку', key:'Enter'},
+    {label:'Удалить вкладку', key:'Del'},
+    {label:'Поиск', key:'не задано'}
+  ];
+  var hkEl = document.getElementById('hotkeys');
+  var captureBox = null;
+  function keyLabel(e){
+    if(e.key === ' ') return 'Space';
+    if(e.key === 'Escape') return 'Esc';
+    if(e.key === 'ArrowDown') return '↓';
+    if(e.key === 'ArrowUp') return '↑';
+    if(e.key === 'ArrowLeft') return '←';
+    if(e.key === 'ArrowRight') return '→';
+    if(e.key === 'Delete') return 'Del';
+    if(e.key === 'Backspace') return 'Backspace';
+    return e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  }
+  hotkeys.forEach(function(h){
+    var row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span class="lbl"></span><span class="grow"></span><button type="button" kbd></button>';
+    row.querySelector('.lbl').textContent = h.label;
+    var box = row.querySelector('button[kbd]');
+    box.className = 'kbd-box'; box.innerHTML = '<kbd></kbd>';
+    var kbd = box.querySelector('kbd'); kbd.textContent = h.key;
+    kbd.style.cursor = 'pointer';
+    function startCapture(){
+      if(captureBox === box) return;
+      if(captureBox) { captureBox.querySelector('kbd').classList.remove('capturing'); }
+      captureBox = box;
+      kbd.textContent = 'Нажмите клавишу…'; kbd.classList.add('capturing');
+      box.focus();
+    }
+    box.addEventListener('click', startCapture);
+    kbd.addEventListener('click', startCapture);
+    hkEl.appendChild(row);
+  });
+  document.addEventListener('keydown', function(e){
+    if(!captureBox) return;
+    e.preventDefault(); e.stopPropagation();
+    var kbd = captureBox.querySelector('kbd');
+    kbd.textContent = keyLabel(e); kbd.classList.remove('capturing');
+    captureBox = null;
+  }, true);
+})();
+</script>
+</body>
+</html>

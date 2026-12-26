@@ -852,7 +852,7 @@ async function saveCurrentTab(name, spaceId) {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => resolve(tabs[0]));
   });
   if (!current) return { ok: false, reason: 'no-tab' };
-  if (!isSafeOpenUrl(current.url)) return { ok: false, reason: 'bad-url' };
+  if (!isSavableUrl(current.url)) return { ok: false, reason: 'bad-url' };
 
   let sid;
   if (spaceId != null) {
@@ -903,10 +903,36 @@ function isSafeOpenUrl(url) {
   }
 }
 
+// BlatDoro (ID зафиксирован ключом в его manifest.json): сохранённая вкладка
+// chrome-extension://<id>/app.html открывается не tabs.create, а внешним
+// сообщением open-app — BlatDoro открывает полную страницу вкладкой.
+// Только эта одна страница чужого расширения.
+const BLATDORO_EXTENSION_ID = 'gpmoclkbpbambeddnlfbbllmdfejajdc';
+function isBlatDoroUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'chrome-extension:' && u.host === BLATDORO_EXTENSION_ID && u.pathname === '/app.html';
+  } catch (e) {
+    return false;
+  }
+}
+function isSavableUrl(url) { return isSafeOpenUrl(url) || isBlatDoroUrl(url); }
+
+function openBlatDoroApp() {
+  try {
+    chrome.runtime.sendMessage(BLATDORO_EXTENSION_ID, { action: 'open-app' }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('BlatDoro open-app failed:', chrome.runtime.lastError.message);
+      }
+    });
+  } catch (e) { console.error('BlatDoro open-app failed:', e); }
+}
+
 async function openTab(tabIndex) {
   const tabs = await loadTabs();
   const tab = tabs[tabIndex];
   if (!tab) return;
+  if (isBlatDoroUrl(tab.url)) { openBlatDoroApp(); return; }
   if (!isSafeOpenUrl(tab.url)) return; // С2.7: небезопасный URL не открываем
   Promise.resolve(chrome.tabs.create({ url: tab.url, active: true })).catch((e) => console.error('chrome.tabs.create failed:', e));
 }
@@ -1053,13 +1079,16 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       return enqueueMutation(() => saveCurrentTab(msg.name, msg.spaceId)).catch((e) => { console.error('save-current failed:', e); return null; });
     case 'open':
       return openTab(msg.index).catch((e) => { console.error('open failed:', e); return null; });
-    // Открыть одну сохранённую вкладку (view-путь) — создаёт браузерную вкладку
+    // Открыть одну сохранённую вкладку (view-путь) — создаёт браузерную вкладку;
+    // BlatDoro app.html — внешним сообщением (BlatDoro открывает полную страницу вкладкой)
     case 'open-one':
+      if (isBlatDoroUrl(msg.url)) { openBlatDoroApp(); return Promise.resolve(); }
       if (isSafeOpenUrl(msg.url)) Promise.resolve(chrome.tabs.create({ url: msg.url, active: true })).catch((e) => console.error('chrome.tabs.create failed:', e));
       return Promise.resolve();
     // Массовое открытие: открывает each saved tab (неактивно);
-    // С2.7: небезопасные URL из массива отбрасываются
+    // С2.7: небезопасные URL из массива отбрасываются; BlatDoro — одно окно
     case 'open-many':
+      if ((msg.urls || []).some((u) => isBlatDoroUrl(u))) openBlatDoroApp();
       for (const url of (msg.urls || []).filter((u) => isSafeOpenUrl(u))) {
         Promise.resolve(chrome.tabs.create({ url, active: false })).catch((e) => console.error('chrome.tabs.create failed:', e));
       }
