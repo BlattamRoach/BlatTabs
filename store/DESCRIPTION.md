@@ -71,7 +71,7 @@ The design is minimal monochrome, Vercel-style: black/white/grey, system font, c
 - **Dark theme** — "Light"/"Dark" buttons in the settings ("Appearance" → "Theme"), choice is persisted.
 - **Background image** — pick a custom background image in the settings; it works in both themes and is stored on the device (up to ~4 MB).
 - **Tab color** — pick a custom color for saved-tab cards in the settings; it works in both themes and is stored on the device.
-- **Flexible customization** — Appearance settings: 16 color pickers (backgrounds, rails, panels, text, accents, drag ghost, scrollbar, selected cards), geometry sliders (corner radius, gap, card width and height, text size, center column padding, rail widths, saved-card opacity and rail background opacity sliders), interface and monospace font pickers; everything applies live and is stored on the device.
+- **Flexible customization** — Appearance settings: 16 color pickers (backgrounds, rails, panels, text, accents, drag ghost, scrollbar, selected cards), geometry sliders (corner radius, gap, card width and height, text size, center column padding, rail widths, saved-card opacity, saved-card text opacity and rail background opacity sliders), interface and monospace font pickers; everything applies live and is stored on the device.
 - **Hotkey** — Ctrl+Shift+S saves the current tab.
 - **Storage** — the tab list lives in `chrome.storage.local` (per device, up to ~10 MB — large collections fit); spaces and groups live in `chrome.storage.sync` (across devices).
 - **JSON export / import** — migrate your collection with spaces and groups.
