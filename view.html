@@ -294,8 +294,8 @@
       background: var(--ghost-bg); border-color: var(--ghost-ring); color: var(--text-soft);
     }
     .tab-card {
-      position: relative; border-radius: var(--card-radius); background: var(--tab-card-bg);
-      opacity: var(--card-opacity, 1);
+      position: relative; border-radius: var(--card-radius);
+      background: color-mix(in srgb, var(--tab-card-bg) calc(var(--card-opacity, 1) * 100%), transparent);
       box-shadow: 0 0 0 1px var(--line);
       transition: box-shadow .12s, transform .12s;
       cursor: pointer; display: flex; flex-direction: column; overflow: hidden;
@@ -310,7 +310,7 @@
        и правило скрыло бы и его. Возврат — в endCardDrag */
     /* Ghost-slot: тёплая пустая заглушка размера карточки на месте вставки (единственный индикатор дропа) */
     .tab-ghost-slot { pointer-events: none; background: var(--ghost-bg); border: 1px dashed var(--ghost-ring); }
-    .tab-card.selected { background: var(--selected-bg); box-shadow: 0 0 0 1px var(--selected-ring); }
+    .tab-card.selected { background: color-mix(in srgb, var(--selected-bg) calc(var(--card-opacity, 1) * 100%), transparent); box-shadow: 0 0 0 1px var(--selected-ring); }
     .tab-card.kbd-active { box-shadow: 0 0 0 1px var(--ink), 0 0 0 5px var(--kbd-ring); }
 
     /* Hover-контролы: чекбокс (слева) + ✕ (справа) — появляются на hover */
@@ -351,6 +351,7 @@
     .tab-card:hover .tab-edit { opacity: 1; }
     .tab-edit:hover { background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--text); }
     .tab-comment {
+      opacity: var(--card-text-opacity, 1);
       position: absolute; left: 10px; right: 30px; bottom: 8px;
       font: 400 9px/1.3 var(--font-mono); color: var(--text-faint);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -375,6 +376,7 @@
     /* Имя вкладки: длинное имя переносится на 2-ю строку; если не влезает —
        обрезается многоточием в конце 2-й строки. Короткое имя — одна строка. */
     .tab-name {
+      opacity: var(--card-text-opacity, 1);
       font-size: var(--card-name-size); font-weight: 500; letter-spacing: -.1px;
       color: var(--card-name); flex: 1; min-width: 0;
       white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
@@ -1075,6 +1077,12 @@
           <input type="range" id="cust-card-opacity" min="30" max="100" step="5" value="100">
           <span class="cust-val" id="cust-card-opacity-val">100%</span>
           <button class="btn btn-ghost cust-reset" id="cust-card-opacity-reset" style="display:none;" data-i18n="cust_reset">Сбросить</button>
+        </label>
+        <label class="cust-row">
+          <span class="cust-lbl" data-i18n="cust_cardtextopacity">Прозрачность текста вкладок</span>
+          <input type="range" id="cust-card-text-opacity" min="30" max="100" step="5" value="100">
+          <span class="cust-val" id="cust-card-text-opacity-val">100%</span>
+          <button class="btn btn-ghost cust-reset" id="cust-card-text-opacity-reset" style="display:none;" data-i18n="cust_reset">Сбросить</button>
         </label>
         <label class="qs-row"><input type="checkbox" id="rail-left-toggle" checked><span class="qs-lbl"><span class="qs-t" data-i18n="rail_left_show">Показать левую рейку</span><span class="qs-s" data-i18n="rail_left_show_sub">Скрытая рейка появляется при наведении на левый край — поиск, экспорт, настройки и аккаунт остаются доступны</span></span></label>
         <label class="qs-row"><input type="checkbox" id="rail-right-toggle" checked><span class="qs-lbl"><span class="qs-t" data-i18n="rail_right_show">Показать правую рейку</span><span class="qs-s" data-i18n="rail_right_show_sub">Скрытая рейка появляется при наведении на правый край — открытые вкладки браузера остаются доступны</span></span></label>

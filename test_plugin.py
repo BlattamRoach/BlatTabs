@@ -597,6 +597,16 @@ def read_local(page, key):
     return page.evaluate(f"chrome.storage.local._data['{key}']")
 
 
+def _norm_color(raw):
+    if raw is None:
+        return raw
+    m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", raw)
+    if not m:
+        return raw
+    rgb = ", ".join(str(round(float(v) * 255)) for v in m.groups()[:3])
+    return "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
+
+
 def body_dom(html_name):
     """innerHTML <body> из view.html / popup.html (без <script src>)."""
     html = load_file(html_name)
@@ -617,7 +627,7 @@ def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
               bg=None, bg_left=None, bg_right=None, tab_color=None, lang=None,
               quick_search=None, search_focus=None, custom_theme=None, trash=None,
               presets=None, active_preset=None, hotkeys=None,
-              rail_left_hidden=None, rail_right_hidden=None, card_opacity=None,
+              rail_left_hidden=None, rail_right_hidden=None, card_opacity=None, card_text_opacity=None,
               rail_left_opacity=None, rail_right_opacity=None):
     """about:blank + mock + данные + DOM view.html + view.js.
 
@@ -654,6 +664,8 @@ def load_view(pg, tabs=None, spaces=None, groups=None, folders=None,
         init.append("chrome.storage.local._data['blattam-tab-color'] = " + json.dumps(tab_color) + ";")
     if card_opacity is not None:
         init.append("chrome.storage.local._data['blattam-card-opacity'] = " + json.dumps(card_opacity) + ";")
+    if card_text_opacity is not None:
+        init.append("chrome.storage.local._data['blattam-card-text-opacity'] = " + json.dumps(card_text_opacity) + ";")
     if rail_left_opacity is not None:
         init.append("chrome.storage.local._data['blattam-rail-left-opacity'] = " + json.dumps(rail_left_opacity) + ";")
     if rail_right_opacity is not None:
@@ -12477,6 +12489,8 @@ class TestSelectedBordeaux:
             unBg: unsel ? getComputedStyle(unsel).backgroundColor : null
           });
         })()"""))
+        d["selBg"] = _norm_color(d["selBg"])
+        d["unBg"] = _norm_color(d["unBg"])
         assert d["selected"], d
         assert d["selBg"] == "rgb(239, 232, 233)", d   # #efe8e9 — --selected-bg (light)
         assert d["unBg"] == "rgb(245, 245, 245)", d    # --card-bg (light)
@@ -14413,9 +14427,10 @@ class TestSettingsTabColor:
         self.page.locator("#settings-modal .settings-nav-item[data-section='" + section + "']").click()
 
     def _card_bg(self, selector=".tab-card"):
-        return self.page.evaluate(
+        raw = self.page.evaluate(
             "getComputedStyle(document.querySelector(" + json.dumps(selector)
             + ")).backgroundColor")
+        return _norm_color(raw)
 
     def _set_color(self, hex_val):
         self.page.evaluate(
@@ -14539,6 +14554,8 @@ class TestSettingsTabColor:
         sel = [c for c in cards if "selected" in c["cls"]]
         base = [c for c in cards if "selected" not in c["cls"]]
         assert len(sel) == 1 and len(base) == 1
+        for c in cards:
+            c["bg"] = _norm_color(c["bg"])
         assert sel[0]["bg"] == self.LIGHT_SELECTED
         assert base[0]["bg"] == "rgb(51, 102, 153)"
 
@@ -17158,7 +17175,7 @@ class TestRailDragCloneCardLook:
         self._arm_drag(item_id, card["x"], card["y"], steps=12)
 
     def _clone(self):
-        return self.page.evaluate("""() => {
+        result = self.page.evaluate("""() => {
             const c = document.querySelector('.pd-clone');
             if (!c) return null;
             const cs = getComputedStyle(c);
@@ -17179,9 +17196,12 @@ class TestRailDragCloneCardLook:
                 favs: c.querySelectorAll('.tab-favicon, .tab-favicon-fallback').length,
                 titles: c.querySelectorAll('.bt-title').length};
         }""")
+        if result is not None:
+            result["bg"] = _norm_color(result.get("bg"))
+        return result
 
     def _card_ref(self):
-        return self.page.evaluate("""() => {
+        result = self.page.evaluate("""() => {
             const c = document.querySelector('#tabs-list .tab-card');
             if (!c) return null;
             const cs = getComputedStyle(c);
@@ -17194,6 +17214,9 @@ class TestRailDragCloneCardLook:
                     favKind: fav ? fav.tagName.toLowerCase() : null,
                     x: r.left + r.width / 2, y: r.top + r.height / 2};
         }""")
+        if result is not None:
+            result["bg"] = _norm_color(result.get("bg"))
+        return result
     # === tests ===
 
     def test_full_bg_and_radius_match_card_both_themes(self):
@@ -25171,7 +25194,7 @@ class TestSettingsScrollbar:
 # ==========================================
 
 class TestPresetProfiles:
-    """«Пресеты»: снапшот одиннадцати ключей внешнего вида (blattam-presets +
+    """«Пресеты»: снапшот двенадцати ключей внешнего вида (blattam-presets +
     blattam-active-preset, local); активный сбрасывается при ручном изменении
     (сверка значений в syncActivePreset)."""
 
@@ -25206,7 +25229,7 @@ class TestPresetProfiles:
     def _data(self):
         return {"theme": "light", "customTheme": None, "bgImage": None,
                 "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
-                "cardOpacity": None, "railLeftOpacity": None,
+                "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                 "railRightOpacity": None, "railLeftHidden": False,
                 "railRightHidden": False}
 
@@ -25237,7 +25260,7 @@ class TestPresetProfiles:
         assert presets[0]["id"].startswith("p")
         assert presets[0]["data"] == {"theme": "dark", "customTheme": {"--bg": "#abcdef"},
                                       "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
-                                      "tabColor": "#8a6d5c", "cardOpacity": None,
+                                      "tabColor": "#8a6d5c", "cardOpacity": None, "cardTextOpacity": None,
                                       "railLeftOpacity": None, "railRightOpacity": None,
                                       "railLeftHidden": False, "railRightHidden": False}
         assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == presets[0]["id"]
@@ -25276,7 +25299,7 @@ class TestPresetProfiles:
         load_view(self.page, presets=[p], active_preset="pm")
         self._open()
         assert self.page.evaluate("document.querySelectorAll('#preset-list .preset-badge').length") == 1
-        # ручное изменение одного из одиннадцати ключей — «активен» снимается
+        # ручное изменение одного из двенадцати ключей — «активен» снимается
         self.page.evaluate("chrome.storage.local.set({'blattam-tab-color': '#123456'})")
         self.page.wait_for_timeout(50)
         assert self.page.evaluate("'blattam-active-preset' in chrome.storage.local._data") is False
@@ -25411,7 +25434,7 @@ class TestPresetProfiles:
         assert presets[1]["createdAt"] == 2
         assert presets[1]["data"] == {"theme": "dark", "customTheme": None, "bgImage": None,
                                       "bgImageLeft": None, "bgImageRight": None, "tabColor": "#abcdef",
-                                      "cardOpacity": None, "railLeftOpacity": None,
+                                      "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                                       "railRightOpacity": None, "railLeftHidden": False,
                                       "railRightHidden": False}
         assert self.page.evaluate("chrome.storage.local._data['blattam-active-preset']") == "p2"
@@ -25445,7 +25468,7 @@ class TestPresetProfiles:
         assert info["height"] < 48  # restyle: padding 8px + 28px icon
 
     def test_save_captures_opacity_and_hidden(self):
-        load_view(self.page, card_opacity=0.6, rail_left_opacity=0.5,
+        load_view(self.page, card_opacity=0.6, card_text_opacity=0.45, rail_left_opacity=0.5,
                   rail_right_opacity=0.8, rail_left_hidden=True,
                   rail_right_hidden=False)
         self._open()
@@ -25454,13 +25477,14 @@ class TestPresetProfiles:
         presets = self.page.evaluate("chrome.storage.local._data['blattam-presets']")
         assert len(presets) == 1
         assert presets[0]["data"]["cardOpacity"] == 0.6
+        assert presets[0]["data"]["cardTextOpacity"] == 0.45
         assert presets[0]["data"]["railLeftOpacity"] == 0.5
         assert presets[0]["data"]["railRightOpacity"] == 0.8
         assert presets[0]["data"]["railLeftHidden"] is True
         assert presets[0]["data"]["railRightHidden"] is False
 
     def test_apply_preset_restores_opacity_and_hidden(self):
-        data = dict(self._data(), cardOpacity=0.6, railLeftOpacity=0.5,
+        data = dict(self._data(), cardOpacity=0.6, cardTextOpacity=0.45, railLeftOpacity=0.5,
                     railRightOpacity=0.4, railLeftHidden=True,
                     railRightHidden=True)
         p = {"id": "po", "name": "O", "createdAt": 1, "data": data}
@@ -25469,6 +25493,7 @@ class TestPresetProfiles:
         self.page.locator("#preset-list .preset-apply").first.click()
         self.page.wait_for_timeout(50)
         assert read_local(self.page, "blattam-card-opacity") == 0.6
+        assert read_local(self.page, "blattam-card-text-opacity") == 0.45
         assert read_local(self.page, "blattam-rail-left-opacity") == 0.5
         assert read_local(self.page, "blattam-rail-right-opacity") == 0.4
         assert read_local(self.page, "blattam-rail-left-hidden") is True
@@ -25481,12 +25506,13 @@ class TestPresetProfiles:
         data = {"theme": "light", "customTheme": None, "bgImage": None,
                 "bgImageLeft": None, "bgImageRight": None, "tabColor": None}
         p = {"id": "pold", "name": "Old", "createdAt": 1, "data": data}
-        load_view(self.page, presets=[p], card_opacity=0.5,
+        load_view(self.page, presets=[p], card_opacity=0.5, card_text_opacity=0.5,
                   rail_left_hidden=True)
         self._open()
         self.page.locator("#preset-list .preset-apply").first.click()
         self.page.wait_for_timeout(50)
         assert self.page.evaluate("'blattam-card-opacity' in chrome.storage.local._data") is False
+        assert self.page.evaluate("'blattam-card-text-opacity' in chrome.storage.local._data") is False
         assert self.page.evaluate("'blattam-rail-left-hidden' in chrome.storage.local._data") is False
         assert not self.page.evaluate("document.body.classList.contains('rails-left-hidden')")
 
@@ -25526,7 +25552,7 @@ class TestPresetRename:
     def _data(self):
         return {"theme": "light", "customTheme": None, "bgImage": None,
                 "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
-                "cardOpacity": None, "railLeftOpacity": None,
+                "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                 "railRightOpacity": None, "railLeftHidden": False,
                 "railRightHidden": False}
 
@@ -26740,14 +26766,14 @@ class TestFaqSyncScope:
 
 class TestPresetImportExport:
     """Кастомизация → «Пресеты»: экспорт ТЕКУЩЕГО вида в blatttabs-preset.json
-    (app/type/version/data, data = формат пресета — 11 полей) + импорт
+    (app/type/version/data, data = формат пресета — 12 полей) + импорт
     JSON-файла → новый пресет с дефолтным именем. Валидация: data-объект
-    + типы 11 полей (theme строго light/dark), чужие поля отбрасываются.
+    + типы 12 полей (theme строго light/dark), чужие поля отбрасываются.
     Статус-строка #preset-status (ok/err, авто-скрытие 3s)."""
 
     VALID_DATA = {"theme": None, "customTheme": {"--bg": "#102030"},
                   "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
-                  "tabColor": None, "cardOpacity": None, "railLeftOpacity": None,
+                  "tabColor": None, "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                   "railRightOpacity": None, "railLeftHidden": False,
                   "railRightHidden": False}
 
@@ -26811,13 +26837,13 @@ class TestPresetImportExport:
         assert obj["presets"] == []  # пустой view — сохранённых пресетов нет
         assert set(obj["data"].keys()) == {"theme", "customTheme", "bgImage",
                                            "bgImageLeft", "bgImageRight", "tabColor",
-                                           "cardOpacity", "railLeftOpacity",
+                                           "cardOpacity", "cardTextOpacity", "railLeftOpacity",
                                            "railRightOpacity", "railLeftHidden",
                                            "railRightHidden"}
-        # пустой view — все одиннадцать полей по умолчанию
+        # пустой view — все двенадцать полей по умолчанию
         assert obj["data"] == {"theme": None, "customTheme": None, "bgImage": None,
                                "bgImageLeft": None, "bgImageRight": None, "tabColor": None,
-                               "cardOpacity": None, "railLeftOpacity": None,
+                               "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                                "railRightOpacity": None, "railLeftHidden": False,
                                "railRightHidden": False}
 
@@ -27009,7 +27035,7 @@ class TestPresetImportExport:
 
 
     def test_import_with_new_fields(self):
-        data = dict(self.VALID_DATA, cardOpacity=0.6, railLeftOpacity=0.5,
+        data = dict(self.VALID_DATA, cardOpacity=0.6, cardTextOpacity=0.55, railLeftOpacity=0.5,
                     railRightOpacity=0.4, railLeftHidden=True,
                     railRightHidden=False)
         load_view(self.page)
@@ -27239,7 +27265,7 @@ class TestUnifiedBackup:
 
     VALID_DATA = {"theme": None, "customTheme": {"--bg": "#102030"},
                   "bgImage": None, "bgImageLeft": None, "bgImageRight": None,
-                  "tabColor": None, "cardOpacity": None, "railLeftOpacity": None,
+                  "tabColor": None, "cardOpacity": None, "cardTextOpacity": None, "railLeftOpacity": None,
                   "railRightOpacity": None, "railLeftHidden": False,
                   "railRightHidden": False}
 
@@ -28355,8 +28381,8 @@ class TestMoreCustomization:
     def test_selectedbg_applied_to_selected_card(self):
         self._load(tabs=self._tabs(), custom_theme={"--selected-bg": "#123456"})
         self.page.evaluate("document.querySelector('.tab-card .tab-select').click()")
-        assert self.page.evaluate(
-            "getComputedStyle(document.querySelector('.tab-card.selected')).backgroundColor") == "rgb(18, 52, 86)"
+        assert _norm_color(self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card.selected')).backgroundColor")) == "rgb(18, 52, 86)"
 
     def test_scrollthumb_computed(self):
         self._load(tabs=self._tabs())
@@ -29984,9 +30010,16 @@ class TestCardOpacity:
         return [{"name": f"Вкладка {i}", "url": f"https://example.com/{i}",
                  "comment": f"коммент {i}"} for i in range(1, n + 1)]
 
-    def _opacity(self):
-        return self.page.evaluate(
-            "getComputedStyle(document.querySelector('.tab-card')).opacity")
+    def _bg(self):
+        # color-mix сериализуется Chromium как color(srgb r g b [/ a]) —
+        # нормализуем к rgb()/rgba() для ассертов на значения --tab-card-bg.
+        raw = self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).backgroundColor")
+        m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", raw)
+        if not m:
+            return raw
+        rgb = ", ".join(str(round(float(v) * 255)) for v in m.groups()[:3])
+        return "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
 
     def _stored(self):
         return read_local(self.page, "blattam-card-opacity")
@@ -29999,7 +30032,7 @@ class TestCardOpacity:
 
     def test_default_opacity_1(self):
         self._load(tabs=self._tabs())
-        assert self._opacity() == "1"
+        assert self._bg() == "rgb(245, 245, 245)"
         assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "100"
         assert self.page.evaluate("document.getElementById('cust-card-opacity-val').textContent") == "100%"
         assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") == "none"
@@ -30007,7 +30040,7 @@ class TestCardOpacity:
 
     def test_seeded_opacity_applies(self):
         self._load(tabs=self._tabs(), card_opacity=0.55)
-        assert self._opacity() == "0.55"
+        assert self._bg() == "rgba(245, 245, 245, 0.55)"
         assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "55"
         assert self.page.evaluate("document.getElementById('cust-card-opacity-val').textContent") == "55%"
         assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") != "none"
@@ -30015,14 +30048,14 @@ class TestCardOpacity:
     def test_slider_input_writes_and_applies(self):
         self._load(tabs=self._tabs())
         self._set_slider(60)
-        assert self._opacity() == "0.6"
+        assert self._bg() == "rgba(245, 245, 245, 0.6)"
         assert self._stored() == 0.6
 
     def test_slider_back_to_100_removes_key(self):
         self._load(tabs=self._tabs(), card_opacity=0.5)
         self._set_slider(100)
         assert self._stored() is None
-        assert self._opacity() == "1"
+        assert self._bg() == "rgb(245, 245, 245)"
 
     def test_reset_button_restores_1(self):
         self._load(tabs=self._tabs(), card_opacity=0.4)
@@ -30030,18 +30063,51 @@ class TestCardOpacity:
         # клик по скрытому элементу не пройдёт, вызываем .click() напрямую.
         self.page.evaluate("document.getElementById('cust-card-opacity-reset').click()")
         assert self._stored() is None
-        assert self._opacity() == "1"
+        assert self._bg() == "rgb(245, 245, 245)"
         assert self.page.evaluate("document.getElementById('cust-card-opacity-reset').style.display") == "none"
 
     def test_onchanged_applies(self):
         self._load(tabs=self._tabs())
         self.page.evaluate("chrome.storage.local.set({'blattam-card-opacity': 0.7})")
-        assert self._opacity() == "0.7"
+        assert self._bg() == "rgba(245, 245, 245, 0.7)"
 
     def test_clamp_low(self):
         self._load(tabs=self._tabs(), card_opacity=0.1)
-        assert self._opacity() == "0.3"
+        assert self._bg() == "rgba(245, 245, 245, 0.3)"
         assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "30"
+
+    def test_text_and_favicon_not_affected_by_card_opacity(self):
+        self._load(tabs=self._tabs(), card_opacity=0.4)
+        assert self._bg() == "rgba(245, 245, 245, 0.4)"
+        assert self.page.evaluate("getComputedStyle(document.querySelector('.tab-name')).opacity") == "1"
+        assert self.page.evaluate("getComputedStyle(document.querySelector('.tab-comment')).opacity") == "1"
+        assert self.page.evaluate("getComputedStyle(document.querySelector('.tab-favicon-fallback')).opacity") == "1"
+
+    def test_card_slider_move_keeps_text_opacity(self):
+        self._load(tabs=self._tabs(), card_opacity=0.4, card_text_opacity=0.6)
+        assert self.page.evaluate("getComputedStyle(document.querySelector('.tab-name')).opacity") == "0.6"
+        self._set_slider(80)
+        assert self._bg() == "rgba(245, 245, 245, 0.8)"
+        assert self.page.evaluate("getComputedStyle(document.querySelector('.tab-name')).opacity") == "0.6"
+        assert self._stored() == 0.8
+
+    def test_drag_does_not_snap_back_on_stale_onchanged(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-card-opacity');"
+            " i.dispatchEvent(new Event('pointerdown', {bubbles: true}));"
+            " i.value = '40'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        assert self._stored() == 0.4
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "40"
+        # Stale write landing late must not reset the thumb (or background) mid-drag
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-opacity': 0.9})")
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "40"
+        assert self._bg() == "rgba(245, 245, 245, 0.4)"
+        self.page.evaluate(
+            "document.getElementById('cust-card-opacity').dispatchEvent(new Event('pointerup', {bubbles: true}))")
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-opacity': 0.7})")
+        assert self.page.evaluate("document.getElementById('cust-card-opacity').value") == "70"
+        assert self._bg() == "rgba(245, 245, 245, 0.7)"
 
     def test_en_label(self):
         self._load(tabs=self._tabs(), lang="en")
@@ -30050,6 +30116,156 @@ class TestCardOpacity:
             ".querySelector('.cust-lbl').textContent")
         assert label == "Saved tab opacity"
 
+
+
+# ==========================================
+#  ПРОЗРАЧНОСТЬ ТЕКСТА ВКЛАДОК (blattam-card-text-opacity)
+# ==========================================
+
+class TestCardTextOpacity:
+    """Слайдер «Прозрачность текста вкладок» (#cust-card-text-opacity,
+    30–100%): только текст .tab-name/.tab-comment через токен
+    --card-text-opacity, ключ chrome.storage.local
+    blattam-card-text-opacity (число 0.3–1.0, отсутствует = 1). Фавикон,
+    фон карточки и whole-card opacity не трогаются."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        self.page_errors = []
+        self._on_pageerror = lambda exc: self.page_errors.append(str(exc))
+        self.page.on("pageerror", self._on_pageerror)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        yield
+        self.page.remove_listener("pageerror", self._on_pageerror)
+
+    def _inject_css(self):
+        theme = load_file("theme.css")
+        html = load_file("view.html")
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(styles) => { var st = document.createElement('style'); st.textContent = styles;"
+            " (document.head || document.documentElement).appendChild(st); }",
+            [theme + "\n" + style])
+
+    def _load(self, **kw):
+        load_view(self.page, **kw)
+        self._inject_css()
+
+    def _tabs(self, n=1):
+        return [{"name": f"Вкладка {i}", "url": f"https://example.com/{i}",
+                 "comment": f"коммент {i}"} for i in range(1, n + 1)]
+
+    def _text_opacity(self):
+        return self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-name')).opacity")
+
+    def _comment_opacity(self):
+        return self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-comment')).opacity")
+
+    def _card_opacity(self):
+        return self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).opacity")
+
+    def _card_bg(self):
+        raw = self.page.evaluate(
+            "getComputedStyle(document.querySelector('.tab-card')).backgroundColor")
+        m = re.match(r"color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: / ([0-9.]+))?\)", raw)
+        if not m:
+            return raw
+        rgb = ", ".join(str(round(float(v) * 255)) for v in m.groups()[:3])
+        return "rgb(" + rgb + ")" if m.group(4) is None else "rgba(" + rgb + ", " + m.group(4) + ")"
+
+    def _stored(self):
+        return read_local(self.page, "blattam-card-text-opacity")
+
+    def _set_slider(self, val):
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-card-text-opacity');"
+            " i.value = " + json.dumps(str(val)) + ";"
+            " i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+    def test_default_text_opacity_1(self):
+        self._load(tabs=self._tabs())
+        assert self._text_opacity() == "1"
+        assert self._comment_opacity() == "1"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "100"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity-val').textContent") == "100%"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity-reset').style.display") == "none"
+        assert self._stored() is None
+
+    def test_seeded_text_opacity_applies(self):
+        self._load(tabs=self._tabs(), card_text_opacity=0.55)
+        assert self._text_opacity() == "0.55"
+        assert self._comment_opacity() == "0.55"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "55"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity-val').textContent") == "55%"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity-reset').style.display") != "none"
+        assert self._card_opacity() == "1"
+
+    def test_independent_of_card_opacity(self):
+        self._load(tabs=self._tabs(), card_opacity=0.8, card_text_opacity=0.5)
+        assert self._card_bg() == "rgba(245, 245, 245, 0.8)"
+        assert self._text_opacity() == "0.5"
+        assert self._comment_opacity() == "0.5"
+
+    def test_slider_input_writes_and_applies(self):
+        self._load(tabs=self._tabs())
+        self._set_slider(60)
+        assert self._text_opacity() == "0.6"
+        assert self._stored() == 0.6
+        assert self._card_opacity() == "1"
+
+    def test_slider_back_to_100_removes_key(self):
+        self._load(tabs=self._tabs(), card_text_opacity=0.5)
+        self._set_slider(100)
+        assert self._stored() is None
+        assert self._text_opacity() == "1"
+
+    def test_reset_button_restores_1(self):
+        self._load(tabs=self._tabs(), card_text_opacity=0.4)
+        # Кнопка живёт в DOM модалки настроек (модалка display:none) — Playwright
+        # клик по скрытому элементу не пройдёт, вызываем .click() напрямую.
+        self.page.evaluate("document.getElementById('cust-card-text-opacity-reset').click()")
+        assert self._stored() is None
+        assert self._text_opacity() == "1"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity-reset').style.display") == "none"
+
+    def test_onchanged_applies(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-text-opacity': 0.7})")
+        assert self._text_opacity() == "0.7"
+
+    def test_clamp_low(self):
+        self._load(tabs=self._tabs(), card_text_opacity=0.1)
+        assert self._text_opacity() == "0.3"
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "30"
+
+    def test_drag_does_not_snap_back_on_stale_onchanged(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-card-text-opacity');"
+            " i.dispatchEvent(new Event('pointerdown', {bubbles: true}));"
+            " i.value = '45'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        assert self._stored() == 0.45
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "45"
+        assert self._text_opacity() == "0.45"
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-text-opacity': 0.9})")
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "45"
+        assert self._text_opacity() == "0.45"
+        self.page.evaluate(
+            "document.getElementById('cust-card-text-opacity').dispatchEvent(new Event('pointerup', {bubbles: true}))")
+        self.page.evaluate("chrome.storage.local.set({'blattam-card-text-opacity': 0.7})")
+        assert self.page.evaluate("document.getElementById('cust-card-text-opacity').value") == "70"
+        assert self._text_opacity() == "0.7"
+
+    def test_en_label(self):
+        self._load(tabs=self._tabs(), lang="en")
+        label = self.page.evaluate(
+            "document.getElementById('cust-card-text-opacity').closest('label')"
+            ".querySelector('.cust-lbl').textContent")
+        assert label == "Saved tab text opacity"
 
 # ==========================================
 #  ПРОЗРАЧНОСТЬ ФОНА РЕЕК (blattam-rail-{left,right}-opacity)
@@ -30171,6 +30387,23 @@ class TestRailOpacity:
         assert self._opacity("left") == "1"
         assert self._opacity("right") == "1"
         assert self.page.evaluate("getComputedStyle(document.getElementById('search')).opacity") == "1"
+
+    def test_drag_does_not_snap_back_on_stale_onchanged(self):
+        self._load(tabs=self._tabs())
+        self.page.evaluate(
+            "(() => { const i = document.getElementById('cust-rail-left-opacity');"
+            " i.dispatchEvent(new Event('pointerdown', {bubbles: true}));"
+            " i.value = '40'; i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity').value") == "40"
+        assert self._bg("left") == "rgba(244, 242, 240, 0.4)"
+        self.page.evaluate("chrome.storage.local.set({'blattam-rail-left-opacity': 0.9})")
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity').value") == "40"
+        assert self._bg("left") == "rgba(244, 242, 240, 0.4)"
+        self.page.evaluate(
+            "document.getElementById('cust-rail-left-opacity').dispatchEvent(new Event('pointerup', {bubbles: true}))")
+        self.page.evaluate("chrome.storage.local.set({'blattam-rail-left-opacity': 0.7})")
+        assert self.page.evaluate("document.getElementById('cust-rail-left-opacity').value") == "70"
+        assert self._bg("left") == "rgba(244, 242, 240, 0.7)"
 
     def test_en_labels(self):
         self._load(tabs=self._tabs(), lang="en")
