@@ -4243,15 +4243,20 @@ function snapshotCardRects(selector, excludeEl) {
   return m;
 }
 
-// FLIP, dnd-kit style (Toby original: transform 200ms ease, same-frame retargeting):
-// after the reflow (ghost slot moved) — layout position = post-rect MINUS the in-flight
-// transform (getComputedStyle matrix, may be mid-interpolation); the inverse transform
-// (pre-reflow visual - layout) is applied with transition:none + a sync flush
-// (offsetHeight), then transition 'transform <slideMs>ms ease' + transform:'' — the slide
-// starts in the SAME frame as the reflow; on the next anchor change the transition
-// retargets from the current interpolated position (no rAF wait, no setTimeout fallback:
-// no 33ms freeze, no teleports on fast drags). One transitionend listener per element
-// (replaced per pass); it clears the inline transition only while still the latest pass.
+// FLIP (smoothness wave 2026.12.29): after the reflow (ghost slot moved) —
+// layout position = post-rect MINUS the in-flight transform (getComputedStyle
+// matrix, may be mid-interpolation); the inverse transform (pre-reflow visual
+// - layout) is applied with transition:none + a sync flush (offsetHeight),
+// then a short fast-start transition + transform:'' — the slide starts in the
+// SAME frame as the reflow. Two anti-jerk rules: (1) when the layout did NOT
+// change this tick (dx == current in-flight tx, dy == ty), the running slide
+// is left alone — restarting it on every anchor change re-accelerates from
+// the easing's slow start, so neighbours step/jerk at fast drags; (2) the
+// duration scales with the remaining travel (full slideMs at >=120px, floor
+// 45%) and the easing starts FAST (cubic-bezier(0.2, 0.9, 0.35, 1)) so a
+// retarget continues from the current interpolated position without the
+// dead-start pause. One transitionend listener per element (__flipClear);
+// it clears the inline transition only while latest pass.
 function applyFlipFrom(firstRects) {
   const ms = window.blatamFx && window.blatamFx.slideMs;
   if (!ms) return;
@@ -4267,6 +4272,9 @@ function applyFlipFrom(firstRects) {
     const dx = fr.left - (post.left - tx);
     const dy = fr.top - (post.top - ty);
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    // Layout unchanged this tick: dx is exactly the in-flight offset (the
+    // pre-reflow visual minus the same layout). Do not restart the slide.
+    if (Math.abs(dx - tx) < 0.5 && Math.abs(dy - ty) < 0.5) continue;
     pending.push([el, dx, dy]);
   }
   if (!pending.length) return;
@@ -4278,7 +4286,9 @@ function applyFlipFrom(firstRects) {
   for (const p of pending) {
     const el = p[0];
     if (el.__flipClear) el.removeEventListener('transitionend', el.__flipClear);
-    el.style.transition = 'transform ' + ms + 'ms ease';
+    const dist = Math.hypot(p[1], p[2]);
+    const dur = Math.max(Math.round(ms * 0.45), Math.min(ms, Math.round(ms * dist / 120)));
+    el.style.transition = 'transform ' + dur + 'ms cubic-bezier(0.2, 0.9, 0.35, 1)';
     el.style.transform = '';
     const clear = (ev) => {
       if (ev.propertyName !== 'transform') return;
