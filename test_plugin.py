@@ -28218,6 +28218,175 @@ class TestDuplicateUrlTrash:
         assert keys == {("Pre", b["id"]), ("TA", a["id"])}, trash
 
 
+# ==========================================
+#  UNITS: Возврат из корзины — на прежнее место внутри секции
+# ==========================================
+
+class TestTrashRestorePosition:
+    """restoreFromTrash вставляет вкладку по trashIndex внутри секции
+    (пространство + группа), а не в конец всего массива/группы:
+    sendTabsToTrash и background removeTabsToTrash запоминают позицию
+    в секции до удаления; записи без trashIndex (legacy) — после
+    последней вкладки своей секции."""
+
+    SP = [{"id": "sp1", "name": "Main"}]
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+
+    def _load_bg(self):
+        self.page.goto("about:blank")
+        self.page.evaluate(MOCK_CHROME)
+        self.page.evaluate(load_file("background.js") + "; 'loaded'")
+
+    def _open_trash(self):
+        self.page.evaluate("document.getElementById('trash-btn').click()")
+        self.page.wait_for_timeout(150)
+
+    def _names(self):
+        return [t["name"] for t in read_storage_raw(self.page, "blattam-tabs")]
+
+    def _restore_first(self):
+        self._open_trash()
+        self.page.evaluate("document.querySelector('#trash-list .trash-row button').click()")
+        self.page.wait_for_timeout(150)
+
+    def test_restore_returns_to_middle_of_group(self):
+        """B (2-я в группе) между A и C: после удаления и возврата —
+        A, L, B, C в allTabs (индекс секции, а не глобальный; старая
+        concat-ветка дала бы B в конце массива)."""
+        load_view(self.page, spaces=self.SP, groups=[
+            {"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False},
+        ], tabs=[
+            {"name": "A", "url": "https://a.com", "spaceId": "sp1", "groupId": "g1"},
+            {"name": "L", "url": "https://l.com", "spaceId": "sp1"},
+            {"name": "B", "url": "https://b.com", "spaceId": "sp1", "groupId": "g1"},
+            {"name": "C", "url": "https://c.com", "spaceId": "sp1", "groupId": "g1"},
+        ])
+        self.page.wait_for_timeout(150)
+        # DOM: группа (A, B, C) затем негрупповая L — B это .tab-remove №1
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[1].click()")
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["A", "L", "C"]
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert len(trash) == 1 and trash[0]["name"] == "B", trash
+        assert trash[0].get("trashIndex") == 1, trash
+        assert trash[0].get("trashPrev") and trash[0].get("trashNext"), trash
+        self._restore_first()
+        assert self._names() == ["A", "L", "B", "C"]
+        restored = [t for t in read_storage_raw(self.page, "blattam-tabs") if t["name"] == "B"][0]
+        assert "deletedAt" not in restored and "trashIndex" not in restored, restored
+        assert "trashPrev" not in restored and "trashNext" not in restored, restored
+
+    def test_restore_all_preserves_original_order_in_group(self):
+        """Удалены B и C по очереди (trashIndex 1 и 2): «Вернуть все»
+        возвращает A, B, C, D — исходный порядок, а не порядок корзины
+        в конец группы."""
+        load_view(self.page, spaces=self.SP, groups=[
+            {"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False},
+        ], tabs=[
+            {"name": n, "url": "https://" + n.lower() + ".com", "spaceId": "sp1", "groupId": "g1"}
+            for n in ["A", "B", "C", "D"]
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[1].click()")  # B
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[1].click()")  # C
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["A", "D"]
+        trash = read_storage_raw(self.page, "blattam-trash")
+        assert [t["name"] for t in trash] == ["B", "C"], trash
+        assert all(t.get("trashPrev") or t.get("trashNext") for t in trash), trash
+        self._open_trash()
+        self.page.evaluate("document.getElementById('trash-restore-all').click()")
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["A", "B", "C", "D"]
+
+    def test_restore_all_reverse_deletion_order(self):
+        """Удалены C, потом B (порядок в корзине — обратный исходному):
+        «Вернуть все» всё равно возвращает A, B, C, D."""
+        load_view(self.page, spaces=self.SP, groups=[
+            {"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False},
+        ], tabs=[
+            {"name": n, "url": "https://" + n.lower() + ".com", "spaceId": "sp1", "groupId": "g1"}
+            for n in ["A", "B", "C", "D"]
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[2].click()")  # C
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[1].click()")  # B
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["A", "D"]
+        assert [t["name"] for t in read_storage_raw(self.page, "blattam-trash")] == ["C", "B"]
+        self._open_trash()
+        self.page.evaluate("document.getElementById('trash-restore-all').click()")
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["A", "B", "C", "D"]
+
+    def test_restore_loose_tab_returns_between_loose_tabs(self):
+        """Без групп: Y между X и Z возвращается между ними, а не в конец."""
+        load_view(self.page, spaces=self.SP, tabs=[
+            {"name": n, "url": "https://" + n.lower() + ".com", "spaceId": "sp1"}
+            for n in ["X", "Y", "Z"]
+        ])
+        self.page.wait_for_timeout(150)
+        self.page.evaluate("document.querySelectorAll('.tab-remove')[1].click()")
+        self.page.wait_for_timeout(150)
+        assert self._names() == ["X", "Z"]
+        self._restore_first()
+        assert self._names() == ["X", "Y", "Z"]
+
+    def test_restore_legacy_without_trash_index_goes_after_section_peers(self):
+        """Запись без trashIndex: после последней вкладки СВОЕЙ секции
+        (группы), а не в конец всего массива — loose L остаётся после."""
+        load_view(self.page, spaces=self.SP, groups=[
+            {"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False},
+        ], tabs=[
+            {"name": "A", "url": "https://a.com", "spaceId": "sp1", "groupId": "g1"},
+            {"name": "C", "url": "https://c.com", "spaceId": "sp1", "groupId": "g1"},
+            {"name": "L", "url": "https://l.com", "spaceId": "sp1"},
+        ], trash=[
+            {"name": "R", "url": "https://r.com", "spaceId": "sp1", "groupId": "g1", "deletedAt": 1000},
+        ])
+        self.page.wait_for_timeout(150)
+        self._restore_first()
+        assert self._names() == ["A", "C", "R", "L"]
+
+    def test_restore_clamps_trash_index_beyond_current_peers(self):
+        """trashIndex 99 при одной живой вкладке секции — клампится
+        после неё, без падения."""
+        load_view(self.page, spaces=self.SP, groups=[
+            {"id": "g1", "name": "Dev", "spaceId": "sp1", "collapsed": False},
+        ], tabs=[
+            {"name": "A", "url": "https://a.com", "spaceId": "sp1", "groupId": "g1"},
+        ], trash=[
+            {"name": "R", "url": "https://r.com", "spaceId": "sp1", "groupId": "g1",
+             "deletedAt": 1000, "trashIndex": 99},
+        ])
+        self.page.wait_for_timeout(150)
+        self._restore_first()
+        assert self._names() == ["A", "R"]
+
+    def test_delete_group_records_trash_index(self):
+        """background removeTabsToTrash: две вкладки группы получают
+        trashIndex 0 и 1 в исходном порядке секции."""
+        self._load_bg()
+        sp = call_msg(self.page, "create-space", name="S")
+        g = call_msg(self.page, "create-group", spaceId=sp["id"], name="Dev")
+        send_msg(self.page, "add-tab", name="G1", url="https://g1.com", spaceId=sp["id"])
+        send_msg(self.page, "add-tab", name="G2", url="https://g2.com", spaceId=sp["id"])
+        for name in ("G1", "G2"):
+            idx = [i for i, t in enumerate(read_storage_raw(self.page, "blattam-tabs")) if t["name"] == name][0]
+            send_msg(self.page, "move-tab", index=idx, groupId=g["id"])
+        assert call_msg(self.page, "delete-group", id=g["id"]) is True
+        trash = read_storage_raw(self.page, "blattam-trash")
+        by_name = {t["name"]: t for t in trash}
+        assert set(by_name) == {"G1", "G2"}, trash
+        assert by_name["G1"].get("trashIndex") == 0 and by_name["G2"].get("trashIndex") == 1, trash
+        assert by_name["G1"].get("trashPrev") is None and by_name["G1"].get("trashNext") == by_name["G2"]["id"], trash
+        assert by_name["G2"].get("trashPrev") == by_name["G1"]["id"] and by_name["G2"].get("trashNext") is None, trash
+
 class TestGroupCollapseMetaCount:
     """Счётчик вкладок пространства (#meta-count) не падает при сворачивании
     группы: без фильтра — общее число вкладок пространства (свёрнутые группы

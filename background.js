@@ -414,12 +414,26 @@ function trashKey(t) {
   if (t && t.id != null) return 'id:' + t.id;
   return (t && t.url ? t.url : '') + '\u0000' + (t && t.spaceId ? t.spaceId : '');
 }
-async function removeTabsToTrash(removedTabs, keptTabs) {
+async function removeTabsToTrash(removedTabs, keptTabs, sourceTabs) {
   const data = await chrome.storage.local.get(['blattam-trash']);
   const trash = Array.isArray(data['blattam-trash']) ? data['blattam-trash'] : [];
   const inTrash = new Set(trash.filter(x => x && x.url).map(trashKey));
   const seen = new Set();
   const now = Date.now();
+  // Позиция внутри секции (пространство + группа) в исходном списке ДО
+  // удаления — якоря trashPrev/trashNext (id соседей) + trashIndex, чтобы
+  // возврат вернул вкладку на прежнее место (см. sendTabsToTrash)
+  const list = Array.isArray(sourceTabs) ? sourceTabs : (keptTabs || []).concat(removedTabs || []);
+  const sectionIndex = new Map();
+  const sectionCounts = new Map();
+  const sectionPeers = new Map();
+  for (const t of list) {
+    const key = (t.spaceId || '') + '\u0000' + (t.groupId || '');
+    sectionIndex.set(t, sectionCounts.get(key) || 0);
+    sectionCounts.set(key, (sectionCounts.get(key) || 0) + 1);
+    if (!sectionPeers.has(key)) sectionPeers.set(key, []);
+    sectionPeers.get(key).push(t);
+  }
   for (const t of removedTabs) {
     if (!t || !t.url) continue;
     const k = trashKey(t);
@@ -428,6 +442,13 @@ async function removeTabsToTrash(removedTabs, keptTabs) {
     const rec = Object.assign({}, t);
     delete rec.deletedAt;
     rec.deletedAt = now;
+    if (sectionIndex.has(t)) {
+      rec.trashIndex = sectionIndex.get(t);
+      const peers = sectionPeers.get((t.spaceId || '') + '\u0000' + (t.groupId || '')) || [];
+      const pi = peers.indexOf(t);
+      rec.trashPrev = pi > 0 && peers[pi - 1].id != null ? peers[pi - 1].id : null;
+      rec.trashNext = pi >= 0 && pi < peers.length - 1 && peers[pi + 1].id != null ? peers[pi + 1].id : null;
+    }
     trash.push(rec);
   }
   await chrome.storage.local.set({ [STORAGE_KEY]: keptTabs, 'blattam-trash': trash });
@@ -578,7 +599,7 @@ async function deleteSpace(spaceId) {
   const removedTabs = tabs.filter(t => t.spaceId === spaceId);
   const keptTabs = tabs.filter(t => t.spaceId !== spaceId);
 
-  if (removedTabs.length > 0) await removeTabsToTrash(removedTabs, keptTabs);
+  if (removedTabs.length > 0) await removeTabsToTrash(removedTabs, keptTabs, tabs);
   await saveSpaces(remaining);
   await saveGroups(keptGroups);
 
@@ -840,7 +861,7 @@ async function deleteGroup(groupId) {
   const tabs = await loadTabs();
   const removed = tabs.filter(t => t.groupId === groupId);
   const kept = tabs.filter(t => t.groupId !== groupId);
-  if (removed.length > 0) await removeTabsToTrash(removed, kept);
+  if (removed.length > 0) await removeTabsToTrash(removed, kept, tabs);
   await saveGroups(groups.filter(g => g.id !== groupId));
 }
 
