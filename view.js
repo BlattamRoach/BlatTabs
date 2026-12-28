@@ -2262,6 +2262,22 @@ function sendTabsToTrash(tabs) {
   const recs = new Set(tabs);
   const urls = new Set(tabs.map(t => t.url));
   const now = Date.now();
+  // Позиция внутри секции (пространство + группа) ДО удаления: якоря
+  // trashPrev/trashNext (id соседей в секции) + trashIndex. Якоря нужны,
+  // т.к. при ПОСЛЕДОВАТЕЛЬНЫХ удалениях trashIndex второй вкладки уже
+  // считается без первой — один индекс не восстанавливает порядок;
+  // вставка сразу после trashPrev (или перед trashNext) — порядок не
+  // зависит от последовательности возврата.
+  const sectionIndex = new Map();
+  const sectionCounts = new Map();
+  const sectionPeers = new Map(); // key -> массив вкладок секции в порядке allTabs
+  for (const t of allTabs) {
+    const key = (t.spaceId || '') + '\u0000' + (t.groupId || '');
+    sectionIndex.set(t, sectionCounts.get(key) || 0);
+    sectionCounts.set(key, (sectionCounts.get(key) || 0) + 1);
+    if (!sectionPeers.has(key)) sectionPeers.set(key, []);
+    sectionPeers.get(key).push(t);
+  }
   const inTrash = new Set(trashTabs.map(trashKey));
   const seen = new Set();
   for (const t of tabs) {
@@ -2271,6 +2287,13 @@ function sendTabsToTrash(tabs) {
     const rec = Object.assign({}, t);
     delete rec.deletedAt;
     rec.deletedAt = now;
+    if (sectionIndex.has(t)) {
+      rec.trashIndex = sectionIndex.get(t);
+      const peers = sectionPeers.get((t.spaceId || '') + '\u0000' + (t.groupId || '')) || [];
+      const pi = peers.indexOf(t);
+      rec.trashPrev = pi > 0 && peers[pi - 1].id != null ? peers[pi - 1].id : null;
+      rec.trashNext = pi >= 0 && pi < peers.length - 1 && peers[pi + 1].id != null ? peers[pi + 1].id : null;
+    }
     trashTabs.push(rec);
   }
   allTabs = allTabs.filter(t => !recs.has(t)); // ровно переданные объекты-записи
@@ -2303,7 +2326,59 @@ function restoreFromTrash(records) {
   // затрагиваются
   const liveKeys = new Set(restored.map(r => trashKey(r)));
   allTabs = allTabs.filter(t => !liveKeys.has(trashKey(t)));
-  allTabs = allTabs.concat(restored);
+  // Возврат на прежнее место внутри секции (пространство + группа), а не
+  // concat в конец всего массива. Порядок: топологический по якорям
+  // (запись, id которой — trashPrev/trashNext другой, возвращается
+  // раньше — её якорь ещё не «встал»). Вставка: оба якоря живы — сразу
+  // перед trashNext (конец интервала, а не после trashPrev: иначе две
+  // возвращённые с общим trashPrev встанут наоборот); только prev —
+  // сразу после него; только next — перед ним; без якорей — по
+  // trashIndex, иначе после последней вкладки секции.
+  const origIdx = new Map(restored.map((r, i) => [r, i]));
+  const edges = new Map(restored.map(r => [r, new Set()])); // X -> записи, ждущие X
+  for (const r of restored) {
+    for (const anchorId of [r.trashPrev, r.trashNext]) {
+      if (typeof anchorId !== 'string') continue;
+      const anchor = restored.find(x => x.id === anchorId);
+      if (anchor && anchor !== r) edges.get(anchor).add(r);
+    }
+  }
+  const ordered = [];
+  const placed = new Set();
+  while (ordered.length < restored.length) {
+    const ready = restored.filter(r => !placed.has(r) &&
+      [...edges.entries()].every(([a, deps]) => !deps.has(r) || placed.has(a)));
+    // ready — записи, чьи якоря уже размещены (или якорей в батче нет)
+    const next = ready.sort((a, b) => origIdx.get(a) - origIdx.get(b))[0]
+      || restored.filter(r => !placed.has(r)).sort((a, b) => origIdx.get(a) - origIdx.get(b))[0]; // цикл — исходный порядок
+    ordered.push(next);
+    placed.add(next);
+  }
+  for (const rec of ordered) {
+    const idx = (typeof rec.trashIndex === 'number' && isFinite(rec.trashIndex)) ? rec.trashIndex : null;
+    const prevId = (typeof rec.trashPrev === 'string' && rec.trashPrev) ? rec.trashPrev : null;
+    const nextId = (typeof rec.trashNext === 'string' && rec.trashNext) ? rec.trashNext : null;
+    delete rec.trashIndex;
+    delete rec.trashPrev;
+    delete rec.trashNext;
+    const sameSection = (t) => (t.spaceId || '') === (rec.spaceId || '') && (t.groupId || '') === (rec.groupId || '');
+    const prevIdx = prevId != null ? allTabs.findIndex(t => t.id === prevId && sameSection(t)) : -1;
+    const nextIdx = nextId != null ? allTabs.findIndex(t => t.id === nextId && sameSection(t)) : -1;
+    let at = null;
+    if (prevIdx >= 0 && nextIdx > prevIdx) at = nextIdx; // конец интервала между якорями
+    else if (prevIdx >= 0) at = prevIdx + 1;
+    else if (nextIdx >= 0) at = nextIdx;
+    if (at == null) {
+      const peers = [];
+      for (let i = 0; i < allTabs.length; i++) if (sameSection(allTabs[i])) peers.push(i);
+      if (peers.length === 0) at = allTabs.length;
+      else {
+        const pos = idx == null ? peers.length : Math.max(0, Math.min(idx, peers.length));
+        at = pos < peers.length ? peers[pos] : peers[peers.length - 1] + 1;
+      }
+    }
+    allTabs.splice(at, 0, rec);
+  }
   chrome.storage.local.set({ 'blattam-tabs': allTabs, 'blattam-trash': trashTabs });
   if (trashModal && trashModal.classList.contains('open')) renderTrashList();
 }
