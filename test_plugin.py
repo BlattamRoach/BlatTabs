@@ -14795,11 +14795,14 @@ class TestRailPointerDrag:
         }""")
         b1, b2 = self._item_box('bt1'), self._item_box('bt2')
         self._pd_move(b1, {"x": b2["x"], "y": b2["top"] + b2["height"] * 0.75}, steps=8)
-        self.page.wait_for_timeout(60)  # go() ≤ 50 ms после постановки transform
+        # FLIP starts in the SAME frame as the reflow (no go()/rAF delay):
+        # the inline transition must be present immediately, mid-slide.
+        # Duration scales with travel (rail rows ~30px -> floor 90ms), so
+        # no wait here — the slide may already be most of the way done.
         assert self.page.evaluate("window.__flipStarts") >= 1  # слайд стартовал
         mid = self.page.evaluate("""() => [...document.querySelectorAll('#browser-tabs-list .bt-tab')]
             .some(c => (c.style.transition || '').indexOf('transform') !== -1)""")
-        assert mid is True  # FLIP (200 ms) ещё идёт — inline transition стоит
+        assert mid is True  # FLIP ещё идёт — inline transition стоит
         self.page.wait_for_timeout(350)  # слайд дошёл — transitionend снял transition
         all_clear = self.page.evaluate("""() => [...document.querySelectorAll('#browser-tabs-list .bt-tab')]
             .every(c => (c.style.transform === '' || c.style.transform === 'none') && !c.style.transition)""")
@@ -15397,9 +15400,9 @@ class TestCompactGbar:
 
 class TestTobyReflowFeel:
     """Toby-feel wave 2 (реальный Playwright mouse, реальный CSS): FLIP
-    в стиле dnd-kit — same-frame retargeting (transform 200ms ease,
-    без замирания на 33мс при смене слота, без телепортов при быстром
-    драге) + autoScroll у края .center во время pointer-драга.
+    same-frame retargeting (transform slideMs, duration scaled by travel,
+    fast-start easing — smoothness wave 2026.12.29; previously fixed
+    200ms ease) + autoScroll у края .center во время pointer-драга.
     Settle без изменений (180ms cubic-bezier(0.22, 1, 0.36, 1))."""
 
     @pytest.fixture(autouse=True)
@@ -15451,8 +15454,6 @@ class TestTobyReflowFeel:
 
     def _affected(self):
         # карточка с inline-переходом FLIP (последний проход).
-        # CSSOM сериализует дефолтный easing (ease) без явной записи:
-        # 'transform 200ms ease' -> 'transform 200ms'.
         return self.page.evaluate("""() => {
             const c = [...document.querySelectorAll('#tabs-list .tab-card')]
                 .find(c => c.style.display !== 'none' &&
@@ -15486,7 +15487,7 @@ class TestTobyReflowFeel:
 
     def test_flip_same_frame_ease_transition(self):
         # смена якоря заглушки -> в ТОМ ЖЕ кадре: inline
-        # 'transform 200ms ease' у затронутых карточек и обратный
+        # 'transform <dur>ms cubic-bezier(...)' у затронутых карточек и обратный
         # transform в пути (computed не идентичность)
         self._load(tabs=self._tabs(5), spaces=[{"id": "sp1", "name": "Main"}])
         b0 = self._card_box(0)
@@ -15511,9 +15512,11 @@ class TestTobyReflowFeel:
         assert idx > home, (idx, home)
         aff = self._affected()  # сразу — без ожидания
         assert aff is not None
-        # ease — дефолтный easing: CSSOM опускает ключевое слово при
-        # сериализации, поэтому строка ровно 'transform 200ms'
-        assert aff["transition"] in ("transform 200ms", "transform 200ms ease")
+        # One-cell shift (>=120px travel) keeps the full slideMs, but the
+        # easing is the fast-start cubic-bezier (smoothness wave 2026.12.29),
+        # not the slow-start 'ease'
+        assert aff["transition"].startswith("transform 200ms"), aff
+        assert "cubic-bezier(0.2, 0.9, 0.35, 1)" in aff["transition"], aff
         assert aff["tf"] not in ("none", "matrix(1, 0, 0, 1, 0, 0)")
         self._cancel_release()
         assert self._ghost_index() == -1
@@ -15594,6 +15597,141 @@ class TestTobyReflowFeel:
         pg.mouse.move(cx, c["bottom"] - 10)  # < 8px — драг не вооружён
         pg.mouse.up()
         assert self._center()["scrollTop"] == 0
+# ==========================================
+#  VIEW.JS: FLIP SMOOTHNESS (2026.12.29)
+# ==========================================
+
+class TestFlipSmoothness:
+    """Плавность FLIP-слайда соседей при быстром драге (pointer-путь):
+    (1) карточка, чей layout в этом тике НЕ изменился, не перезапускает
+    летящий слайд (раньше каждый новый якорь ставил transition:none и
+    новый 200ms ease — соседи дёргались от медленного старта easing);
+    (2) длительность слайда масштабируется по оставшемуся ходу (короткий
+    ход — короче 200ms), easing быстрый с самого старта."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, page):
+        self.page = page
+        page.set_viewport_size({"width": 1280, "height": 900})
+
+    def _load(self, **kw):
+        load_view(self.page, **kw)
+        theme = open(f"{EXT_PATH}/theme.css", encoding="utf-8").read()
+        html = open(f"{EXT_PATH}/view.html", encoding="utf-8").read()
+        style = html.split("<style>", 1)[1].rsplit("</style>", 1)[0]
+        self.page.evaluate(
+            "(() => { const st = document.createElement('style'); st.textContent = "
+            + json.dumps(theme + style)
+            + "; (document.head || document.documentElement).appendChild(st); })()")
+        self.page.mouse.move(0, 0)
+        self.page.wait_for_timeout(50)
+
+    @staticmethod
+    def _tabs(n):
+        return [{"name": f"T{i}", "url": f"https://t{i}.com"} for i in range(n)]
+
+    def _card_box(self, i):
+        return self.page.evaluate("""(i) => {
+            const c = document.querySelectorAll('#tabs-list .tab-card')[i];
+            const r = c.getBoundingClientRect();
+            return {left: r.left, top: r.top, width: r.width, height: r.height,
+                    right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2};
+        }""", i)
+
+    def _ghost_index(self):
+        return self.page.evaluate("""() => {
+            const g = document.querySelector('.tab-ghost-slot');
+            if (!g) return -1;
+            return [...document.getElementById('tabs-list').children].indexOf(g);
+        }""")
+
+    def _cancel_release(self):
+        self.page.mouse.move(640, 880)
+        self.page.mouse.up()
+        self.page.wait_for_timeout(400)
+
+    def _walk_until_ghost_moves(self, from_x, target_right, y):
+        """Шаги по 8px до того, как ghost_index вырастет (призрак прошёл
+        следующую карточку). Возвращает новый ghost_index."""
+        prev = self._ghost_index()
+        for i in range(1, 61):
+            x = from_x + (target_right + 10 - from_x) * i / 60
+            self.page.mouse.move(x, y)
+            self.page.wait_for_timeout(10)
+            idx = self._ghost_index()
+            if idx > prev:
+                return idx
+        return self._ghost_index()
+
+    def test_flip_unchanged_layout_does_not_restart_slide(self):
+        # T1 съезжает на клетку влево, когда призрак проходит её. Дальше
+        # призрак проходит T2 — layout T1 не меняется, её летящий слайд
+        # не должен перезапускаться (transitionstart ровно один).
+        self._load(tabs=self._tabs(8), spaces=[{"id": "sp1", "name": "Main"}])
+        self.page.evaluate("""() => {
+            window.__t1Starts = 0;
+            const t1 = document.querySelectorAll('#tabs-list .tab-card')[1];
+            window.__t1El = t1;
+            t1.addEventListener('transitionstart', (ev) => {
+                if (ev.propertyName === 'transform') window.__t1Starts++;
+            });
+        }""")
+        b0 = self._card_box(0)
+        pg = self.page
+        pg.mouse.move(b0["x"], b0["y"])
+        pg.mouse.down()
+        pg.mouse.move(b0["x"] + 12, b0["y"])
+        assert self._ghost_index() >= 0
+        b1 = self._card_box(1)
+        assert self._walk_until_ghost_moves(b0["x"], b1["right"], b0["y"]) > 1
+        pg.wait_for_timeout(30)  # слайд T1 в полёте (200ms), не закончен
+        assert pg.evaluate("window.__t1Starts") == 1
+        assert pg.evaluate("window.__t1El.style.transition") != ""
+        # Призрак дальше — мимо T2: T1 layout не трогается
+        b2 = self._card_box(2)
+        cur = self._ghost_index()
+        assert self._walk_until_ghost_moves(b1["right"], b2["right"], b0["y"]) > cur
+        pg.wait_for_timeout(30)
+        assert pg.evaluate("window.__t1Starts") == 1, "slide restarted on unchanged layout"
+        self._cancel_release()
+        assert self._ghost_index() == -1
+
+    def test_flip_short_travel_uses_shorter_duration(self):
+        # Чип-путь: соседний чип сдвигается на ширину чипа (~60px < 120px) —
+        # длительность слайда короче slideMs, easing быстрый с старта.
+        self._load(spaces=[{"id": f"sp{i}", "name": f"S{i}"} for i in range(4)])
+        pg = self.page
+        box = pg.evaluate("""() => {
+            const c = document.querySelectorAll('.space-chip')[0];
+            const r = c.getBoundingClientRect();
+            return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+        }""")
+        pg.mouse.move(box["x"], box["y"])
+        pg.mouse.down()
+        pg.mouse.move(box["x"] + 12, box["y"])
+        assert pg.evaluate("!!document.querySelector('.space-ghost-slot')")
+        prev = pg.evaluate("() => [...document.getElementById('space-chips').children].indexOf(document.querySelector('.space-ghost-slot'))")
+        # Шаги вправо, пока заглушка не пройдёт следующий чип
+        for i in range(1, 41):
+            pg.mouse.move(box["x"] + 12 + i * 4, box["y"])
+            pg.wait_for_timeout(10)
+            idx = pg.evaluate("() => [...document.getElementById('space-chips').children].indexOf(document.querySelector('.space-ghost-slot'))")
+            if idx > prev:
+                break
+        durs = pg.evaluate("""() => [...document.querySelectorAll('#space-chips .space-chip')]
+            .filter(c => c.style.display !== 'none' && c.style.transition.indexOf('transform') !== -1)
+            .map(c => c.style.transition)""")
+        assert durs, "no FLIP transition in flight"
+        assert all("cubic-bezier(0.2, 0.9, 0.35, 1)" in d for d in durs), durs
+        short = [int(re.match(r"transform (\d+)ms", d).group(1)) for d in durs
+                 if re.match(r"transform (\d+)ms", d)]
+        assert any(90 <= d < 200 for d in short), durs
+        pg.mouse.move(640, 880)
+        pg.mouse.up()
+        pg.wait_for_timeout(300)
+        assert pg.evaluate("!!document.querySelector('.space-ghost-slot')") is False
+
+
 # ==========================================
 #  VIEW.HTML: КАРТОЧКА 80px (БЫЛО 74px)
 # ==========================================
@@ -17484,6 +17622,21 @@ class TestCursorOrientedMove:
           return [r.left + r.width * fx, r.top + r.height / 2];
         }""", [name, fx])
 
+    # Point inside card `name`'s LAYOUT rect (visual rect minus the in-flight
+    # FLIP transform — the geometry cursorCardAnchor actually resolves).
+    # A visual-rect point mid-slide can sit in the other half of the layout
+    # territory once the slide settles, so anchor-stability checks must aim
+    # at the layout rect.
+    def _card_layout_point(self, name, fx):
+        return self.page.evaluate("""([name, fx]) => {
+          const c = window.__cards[name];
+          const r = c.getBoundingClientRect();
+          const m = getComputedStyle(c).transform.match(/matrix\\(([^)]+)\\)/);
+          const tx = m ? parseFloat(m[1].split(',')[4]) || 0 : 0;
+          const ty = m ? parseFloat(m[1].split(',')[5]) || 0 : 0;
+          return [r.left - tx + r.width * fx, r.top - ty + r.height / 2];
+        }""", [name, fx])
+
     # Rightmost card of the section's LAST row (the last card to place when the
     # row is partial). Returns {name, right, centerY, width}.
     def _last_row_last_card(self):
@@ -17632,8 +17785,11 @@ class TestCursorOrientedMove:
         self.page.wait_for_timeout(60)
         d = self._ghost()
         assert d["prevName"] == "C3" and d["nextName"] == "C4", d
-        x3b, _ = self._card_point("C3", 0.8)  # still inside C3's rect
-        self.page.mouse.move(x3b, y3, steps=4)
+        x3b, _ = self._card_layout_point("C3", 0.8)  # still inside C3's layout rect
+        # ONE step (no detour through the ghost's sticky cell, which would
+        # end the visit and re-resolve the side fresh): consecutive
+        # same-card events must keep the frozen anchor.
+        self.page.mouse.move(x3b, y3, steps=1)
         self.page.wait_for_timeout(60)
         d2 = self._ghost()
         assert d2["prevName"] == "C3" and d2["nextName"] == "C4", (x3b, d2)
